@@ -55,8 +55,7 @@ async function ProfileLoader() {
         </h1>
 
         <div className="reveal" style={{ "--i": 2 } as React.CSSProperties}>
-          {/* Keyed on the saved values so the form is rebuilt, not left showing stale choices, when they change. */}
-          <ProfileForm key={JSON.stringify(profile)} profile={profile} />
+          <ProfileForm profile={profile} />
         </div>
 
         <section className={styles.section}>

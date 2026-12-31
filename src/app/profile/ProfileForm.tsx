@@ -34,6 +34,15 @@ const PRIORITY_LABELS: Record<TopicId, string> = {
 export default function ProfileForm({ profile }: { profile: Profile }) {
   const [state, action, pending] = useActionState(saveProfileAction, INITIAL);
   const [priorities, setPriorities] = useState<TopicId[]>(profile.priorities);
+  // When the saved profile changes, the fields are rebuilt from it (see the form's key)
+  // and the ticked priorities follow. The "Saved" message lives here, outside the rebuilt
+  // form, so it survives the save that caused the rebuild.
+  const saved = JSON.stringify(profile);
+  const [shown, setShown] = useState(saved);
+  if (shown !== saved) {
+    setShown(saved);
+    setPriorities(profile.priorities);
+  }
   const full = priorities.length >= MAX_PRIORITIES;
 
   const toggle = (id: TopicId) =>
@@ -49,6 +58,7 @@ export default function ProfileForm({ profile }: { profile: Profile }) {
     // Submitted by hand rather than through `action=`, because React clears a form after an
     // action runs and that would visually undo the choices the user just saved.
     <form
+      key={saved}
       className={styles.form}
       onSubmit={(event) => {
         event.preventDefault();
