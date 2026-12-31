@@ -42,7 +42,7 @@ Copy `.env.example` to `.env.local`. Everything is optional.
 | `GOOGLE_MAPS_SERVER_KEY` | Travel times with traffic, and restaurant ratings |
 | `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY` | The street photo and the 3D view from the window |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Sign-in links sent by email |
-| `DATABASE_URL` | A hosted accounts database: Postgres (Neon) or Turso. Defaults to the local file `stoop.db` |
+| `DATABASE_URL` | The accounts database, a Postgres address. Left blank on your own machine, Stoop runs an embedded Postgres in `./stoop-data` |
 | `APP_URL` | The site's public address, for sign-in links |
 | `SOCRATA_APP_TOKEN` | A higher rate limit on three of the city data portals |
 

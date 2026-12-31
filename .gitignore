@@ -41,7 +41,8 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# local database
+# local database (the embedded Postgres's folder, and the SQLite file older versions used)
+/stoop-data/
 *.db
 *.db-*
 

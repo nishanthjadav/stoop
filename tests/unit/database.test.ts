@@ -1,6 +1,5 @@
-// Runs every statement the app sends to its database on both kinds it supports: SQLite
-// (the local file, or Turso) and Postgres (Neon on Vercel). Postgres here is PGlite, the
-// real engine running in-process, so nothing needs to be installed or started.
+// Runs every statement the app sends to its database. Postgres here is PGlite, the real
+// engine running in-process, so nothing needs to be installed or started.
 
 import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, test, vi } from "vitest";
@@ -23,21 +22,11 @@ const { useDatabaseForTests } = await import("@/lib/db");
 const { remember, remembered, spendRequest } = await import("@/lib/listings");
 const { getProfile, isSaved, listSaved, removeSaved, saveAddress, saveProfile } = await import("@/lib/profile");
 
-const DATABASES: [string, () => void][] = [
-  ["SQLite", () => useDatabaseForTests(":memory:")],
-  [
-    "Postgres",
-    () => {
-      const postgres = new PGlite();
-      useDatabaseForTests({ query: (sql, args) => postgres.query(sql, args) });
-    },
-  ],
-];
-
-describe.each(DATABASES)("on %s", (_name, connect) => {
+describe("the accounts database", () => {
   beforeAll(() => {
     jar.clear();
-    connect();
+    const postgres = new PGlite();
+    useDatabaseForTests({ query: (sql, args) => postgres.query(sql, args) });
   });
 
   test("a sign-in link works once, creates the account, and signing out ends the session", async () => {

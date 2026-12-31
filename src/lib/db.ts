@@ -1,25 +1,25 @@
 // Accounts, profiles, saved addresses, and what is remembered from the listings service.
+// Everything is Postgres.
 //
-// DATABASE_URL picks the database:
-//   - unset, or file:./stoop.db   a plain SQLite file on your machine. Vercel has no writable
-//                                 disk, so this is for local use only.
-//   - postgres://...              Postgres, such as a Neon database added from Vercel's
-//                                 Storage tab, which sets DATABASE_URL for you.
-//   - libsql://...                a hosted Turso database, with DATABASE_AUTH_TOKEN.
+//   - With DATABASE_URL set (postgres://...), it connects to that server. On Vercel, adding
+//     a Neon database from the project's Storage tab sets DATABASE_URL for you.
+//   - Without it, on your own machine, it runs an embedded Postgres (PGlite) that keeps its
+//     data in the folder ./stoop-data, so there is nothing to install or start.
 //
-// Every statement in the app is written to run unchanged on SQLite and Postgres: "?" marks
-// a value (turned into $1, $2... for Postgres), and the table definitions below use
-// INTEGER and REAL, which become BIGINT and DOUBLE PRECISION there.
+// Statements mark values with "?", which becomes $1, $2, and so on. Times are stored as
+// milliseconds, which is why counts and times are BIGINT.
 
 import "server-only";
 import { io } from "next/cache";
-import { createClient, type Client } from "@libsql/client";
 import { Pool, types } from "pg";
 
 /** A value that can be stored. */
 export type Value = string | number | null;
 
-let ready: Promise<void> | null = null;
+/** Anything that runs a Postgres statement: a connection pool, or the embedded database. */
+interface Runner {
+  query(sql: string, args?: Value[]): Promise<{ rows: Record<string, unknown>[] }>;
+}
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS users (
@@ -30,27 +30,27 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS login_tokens (
      token_hash TEXT PRIMARY KEY,
      email TEXT NOT NULL,
-     expires_at INTEGER NOT NULL
+     expires_at BIGINT NOT NULL
    )`,
   `CREATE TABLE IF NOT EXISTS sessions (
      id_hash TEXT PRIMARY KEY,
      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-     expires_at INTEGER NOT NULL
+     expires_at BIGINT NOT NULL
    )`,
   `CREATE TABLE IF NOT EXISTS profiles (
      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
      office_city TEXT,
      office_address TEXT,
-     office_lat REAL,
-     office_lng REAL,
+     office_lat DOUBLE PRECISION,
+     office_lng DOUBLE PRECISION,
      travel_mode TEXT NOT NULL DEFAULT 'transit',
-     max_minutes INTEGER NOT NULL DEFAULT 35,
-     rent_min INTEGER,
-     rent_max INTEGER,
-     bedrooms INTEGER NOT NULL DEFAULT 1,
-     stay_months INTEGER NOT NULL DEFAULT 12,
+     max_minutes BIGINT NOT NULL DEFAULT 35,
+     rent_min BIGINT,
+     rent_max BIGINT,
+     bedrooms BIGINT NOT NULL DEFAULT 1,
+     stay_months BIGINT NOT NULL DEFAULT 12,
      priorities TEXT NOT NULL DEFAULT '[]',
-     alerts INTEGER NOT NULL DEFAULT 0
+     alerts BIGINT NOT NULL DEFAULT 0
    )`,
   `CREATE TABLE IF NOT EXISTS saved_addresses (
      id TEXT PRIMARY KEY,
@@ -58,120 +58,90 @@ const SCHEMA = [
      city TEXT NOT NULL,
      address TEXT NOT NULL,
      label TEXT NOT NULL,
-     lat REAL NOT NULL,
-     lng REAL NOT NULL,
-     floor INTEGER,
+     lat DOUBLE PRECISION NOT NULL,
+     lng DOUBLE PRECISION NOT NULL,
+     floor BIGINT,
      facing TEXT,
-     asking_rent INTEGER,
-     score INTEGER,
+     asking_rent BIGINT,
+     score BIGINT,
      created_at TEXT NOT NULL,
      UNIQUE (user_id, city, address)
    )`,
   // Answers from the listings service, kept so that the same search is not paid for twice.
   `CREATE TABLE IF NOT EXISTS listing_cache (
      key TEXT PRIMARY KEY,
-     fetched_at INTEGER NOT NULL,
+     fetched_at BIGINT NOT NULL,
      payload TEXT NOT NULL
    )`,
   // Requests made to a paid service in each calendar month, to stay inside its allowance.
   `CREATE TABLE IF NOT EXISTS api_usage (
      service TEXT NOT NULL,
      month TEXT NOT NULL,
-     calls INTEGER NOT NULL,
+     calls BIGINT NOT NULL,
      PRIMARY KEY (service, month)
    )`,
 ];
 
 /** Columns added after the first release, for databases created before them. */
 const ADDED_COLUMNS: { table: string; column: string; definition: string }[] = [
-  { table: "profiles", column: "stay_months", definition: "INTEGER NOT NULL DEFAULT 12" },
+  { table: "profiles", column: "stay_months", definition: "BIGINT NOT NULL DEFAULT 12" },
 ];
 
-/** One kind of database: how to set it up and how to run a statement on it. */
-interface Engine {
-  prepare(): Promise<void>;
-  run(sql: string, args: Value[]): Promise<Record<string, unknown>[]>;
-}
+// Kept on `globalThis` so that a code reload in development reuses the open database
+// instead of opening the embedded one a second time.
+const shared = globalThis as typeof globalThis & {
+  stoopDatabase?: { runner: Promise<Runner>; ready: Promise<void> | null };
+};
 
-function sqliteEngine(url: string): Engine {
-  const client: Client = createClient({ url, authToken: process.env.DATABASE_AUTH_TOKEN || undefined });
-  return {
-    async prepare() {
-      await client.batch(SCHEMA, "write");
-      for (const { table, column, definition } of ADDED_COLUMNS) {
-        const columns = await client.execute(`PRAGMA table_info(${table})`);
-        if (!columns.rows.some((row) => row.name === column)) {
-          await client.execute(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
-        }
-      }
-    },
-    async run(sql, args) {
-      return (await client.execute({ sql, args })).rows as unknown as Record<string, unknown>[];
-    },
-  };
-}
-
-/** Table definitions written for SQLite, in Postgres's words. Times are in milliseconds, which need BIGINT. */
-const forPostgres = (ddl: string) => ddl.replace(/\bINTEGER\b/g, "BIGINT").replace(/\bREAL\b/g, "DOUBLE PRECISION");
-
-/** Anything that runs a Postgres statement: a connection pool here, an in-process database in tests. */
-interface PostgresRunner {
-  query(sql: string, args?: Value[]): Promise<{ rows: Record<string, unknown>[] }>;
-}
-
-function postgresEngine(pool: PostgresRunner): Engine {
-  return {
-    async prepare() {
-      for (const statement of SCHEMA) await pool.query(forPostgres(statement));
-      for (const { table, column, definition } of ADDED_COLUMNS) {
-        await pool.query(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${column} ${forPostgres(definition)}`);
-      }
-    },
-    async run(sql, args) {
-      // "?" becomes $1, $2, and so on. No statement in the app has a "?" inside a quoted string.
-      let index = 0;
-      return (await pool.query(sql.replace(/\?/g, () => `$${++index}`), args)).rows;
-    },
-  };
-}
-
-let engine: Engine | null = null;
-
-function connect(): Engine {
-  if (engine) return engine;
-  const url = process.env.DATABASE_URL || "file:./stoop.db";
-  if (/^postgres(ql)?:\/\//i.test(url)) {
+async function open(): Promise<Runner> {
+  const url = process.env.DATABASE_URL;
+  if (url) {
     // BIGINT arrives as text by default; every BIGINT here is a count or a time that fits a number.
     types.setTypeParser(types.builtins.INT8, Number);
     // A few connections are plenty: on Vercel each instance handles one request at a time.
-    engine = postgresEngine(new Pool({ connectionString: url, max: 3 }));
-  } else {
-    engine = sqliteEngine(url);
+    return new Pool({ connectionString: url, max: 3 });
   }
-  return engine;
+  if (process.env.VERCEL) {
+    throw new Error("DATABASE_URL is not set. Add a Neon Postgres database from the Vercel project's Storage tab.");
+  }
+  // Loaded only when used, so a deployment with DATABASE_URL never loads the embedded database.
+  const { PGlite } = await import("@electric-sql/pglite");
+  return new PGlite("./stoop-data");
 }
 
-/**
- * For tests only: point the app at a fresh database, either a SQLite address or something
- * that runs Postgres statements, so every statement can be checked on both.
- */
-export function useDatabaseForTests(target: string | PostgresRunner): void {
-  engine = typeof target === "string" ? sqliteEngine(target) : postgresEngine(target);
-  ready = null;
+async function prepare(runner: Runner): Promise<void> {
+  for (const statement of SCHEMA) await runner.query(statement);
+  for (const { table, column, definition } of ADDED_COLUMNS) {
+    await runner.query(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${column} ${definition}`);
+  }
 }
 
 /** Run a statement, creating the tables on first use. */
 export async function query<Row = Record<string, unknown>>(sql: string, args: Value[] = []): Promise<Row[]> {
-  // A local SQLite file can answer without real waiting, which would let Next.js treat the
+  // The embedded database can answer without real waiting, which would let Next.js treat the
   // result as something it may prerender. Account data must always be read at request time.
   await io();
-  const db = connect();
-  ready ??= db.prepare();
+  const database = (shared.stoopDatabase ??= { runner: open(), ready: null });
+  let runner: Runner;
   try {
-    await ready;
+    runner = await database.runner;
+    database.ready ??= prepare(runner);
+    await database.ready;
   } catch (error) {
-    ready = null;
+    // Forget a failed start so the next request tries again.
+    shared.stoopDatabase = undefined;
     throw error;
   }
-  return (await db.run(sql, args)) as Row[];
+  // No statement in the app has a "?" inside a quoted string.
+  let index = 0;
+  const result = await runner.query(
+    sql.replace(/\?/g, () => `$${++index}`),
+    args,
+  );
+  return result.rows as Row[];
+}
+
+/** For tests only: point the app at a fresh database. */
+export function useDatabaseForTests(runner: Runner): void {
+  shared.stoopDatabase = { runner: Promise.resolve(runner), ready: null };
 }
