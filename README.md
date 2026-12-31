@@ -46,7 +46,7 @@ Copy `.env.example` to `.env.local`. Everything is optional.
 | `APP_URL` | The site's public address, for sign-in links |
 | `SOCRATA_APP_TOKEN` | A higher rate limit on three of the city data portals |
 
-None of the Google features, nor the RentCast request, has been run against a live key yet. RentCast was tested against a stand-in server that returns its documented format.
+Google travel times, restaurant ratings, the 3D window view, and the start of Google sign-in have been run against live keys. Street photos inside the page need a Maps key with billing (`NEXT_PUBLIC_GOOGLE_STREET_VIEW=on`); without it the Street tab opens Google Maps. The RentCast request has only been tested against a stand-in server that returns its documented format.
 
 ## Deploying to Vercel
 

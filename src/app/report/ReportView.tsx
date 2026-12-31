@@ -4,12 +4,13 @@
 // switches between the map, the street photo and the window view.
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toggleSavedAction } from "@/app/actions";
 import MapPanel, { type MapPin } from "@/components/MapPanel";
 import { Chevron, Grade } from "@/components/bits";
 import ui from "@/components/ui.module.css";
 import { FACINGS } from "@/lib/constants";
+import { loadGoogleMaps } from "@/lib/google-maps-loader";
 import { compareHref } from "@/lib/params";
 import { FACING_DEGREES, FACING_LABEL } from "@/lib/sun";
 import type { Report, RentSeries, Topic, TopicId } from "@/lib/types";
@@ -517,21 +518,84 @@ function PanelMessage({ title, children }: { title: string; children: React.Reac
   );
 }
 
+/**
+ * Google only serves street photos inside a page to a Maps key with billing switched on.
+ * Without that (NEXT_PUBLIC_GOOGLE_STREET_VIEW=on says the key has it), the panel offers
+ * Street View on Google Maps itself, which is free and needs no key.
+ */
+const EMBED_STREET_VIEW = process.env.NEXT_PUBLIC_GOOGLE_STREET_VIEW === "on";
+
 function StreetView({ lat, lng, googleKey }: { lat: number; lng: number; googleKey: string | null }) {
-  if (!googleKey) {
+  if (googleKey && EMBED_STREET_VIEW) return <StreetPhoto lat={lat} lng={lng} googleKey={googleKey} />;
+  return (
+    <PanelMessage title="Street photo">
+      <p>See the building and the block from street level on Google Maps.</p>
+      <a
+        className={ui.buttonSmall}
+        href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lng}`}
+        target="_blank"
+        rel="noreferrer"
+      >
+        Open Street View
+      </a>
+    </PanelMessage>
+  );
+}
+
+/** Compass bearing from one point to another, in degrees. */
+function bearingTo(fromLat: number, fromLng: number, toLat: number, toLng: number): number {
+  const dLng = ((toLng - fromLng) * Math.PI) / 180;
+  const from = (fromLat * Math.PI) / 180;
+  const to = (toLat * Math.PI) / 180;
+  const y = Math.sin(dLng) * Math.cos(to);
+  const x = Math.cos(from) * Math.sin(to) - Math.sin(from) * Math.cos(to) * Math.cos(dLng);
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
+/** Google's street-level photo nearest the address, turned to face it. */
+function StreetPhoto({ lat, lng, googleKey }: { lat: number; lng: number; googleKey: string }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    loadGoogleMaps(googleKey)
+      .then((maps) => maps.importLibrary("streetView"))
+      .then(async ({ StreetViewService, StreetViewPanorama }) => {
+        const { data } = await new StreetViewService().getPanorama({
+          location: { lat, lng },
+          radius: 80,
+          preference: "nearest",
+          sources: ["outdoor"],
+        });
+        if (cancelled || !frame.current || !data.location) return;
+        const from = data.location.latLng;
+        new StreetViewPanorama(frame.current, {
+          pano: data.location.pano,
+          // The photo is taken from the street, so turn the camera toward the building.
+          pov: { heading: bearingTo(from.lat(), from.lng(), lat, lng), pitch: 8 },
+          zoom: 0,
+          addressControl: false,
+          fullscreenControl: false,
+          motionTracking: false,
+          showRoadLabels: false,
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setProblem("Google has no street photo for this address, or the Maps key was refused.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [lat, lng, googleKey]);
+
+  if (problem) {
     return (
       <PanelMessage title="Street photo">
-        <p>
-          The street-level photo of this address appears here once a Google Maps key is added to the settings file. The
-          README explains how.
-        </p>
+        <p>{problem}</p>
       </PanelMessage>
     );
   }
-  const src = `https://www.google.com/maps/embed/v1/streetview?key=${encodeURIComponent(googleKey)}&location=${lat},${lng}&fov=80`;
-  return (
-    <iframe className={styles.frame} title="Street view of the address" src={src} loading="lazy" allowFullScreen />
-  );
+  return <div ref={frame} className={styles.frame} role="img" aria-label="Street view of the address" />;
 }
 
 /** A point `metres` away from an origin in the compass direction `bearing`. */
@@ -582,7 +646,6 @@ function WindowView({
   }
   // Google's 3D map places the camera `range` metres behind the point it looks at, so aim
   // at a spot 80 m in front of the window to put the camera at the window itself.
-  // NOTE: written from Google's documentation and not yet run against a live key.
   const bearing = FACING_DEGREES[unit.facing];
   const target = offset(geo.lat, geo.lng, bearing, 80);
   const altitude = Math.round(unit.floor * 3.2);
@@ -606,10 +669,12 @@ function WindowView({
 
 /** Loads Google's 3D map element once. It defines the <gmp-map-3d> tag used above. */
 function Window3DLoader({ googleKey }: { googleKey: string }) {
-  return (
-    <script
-      async
-      src={`https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(googleKey)}&v=beta&libraries=maps3d`}
-    />
-  );
+  useEffect(() => {
+    loadGoogleMaps(googleKey)
+      .then((maps) => maps.importLibrary("maps3d"))
+      .catch(() => {
+        // The panel stays empty; the sunlight figure beside it does not depend on Google.
+      });
+  }, [googleKey]);
+  return null;
 }

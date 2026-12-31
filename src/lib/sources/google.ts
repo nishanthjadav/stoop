@@ -6,8 +6,8 @@
 //                                       (3D window view). Sent to the browser, so restrict it
 //                                       to your site's address in the Google Cloud console.
 //
-// NOTE: these calls were written from Google's documentation and have not been run against a
-// live key yet. Check them the first time a key is added.
+// Run against a live key on 2026-12-30: travel times, restaurant ratings, and the 3D view
+// work. Street photos inside the page need billing on the key (see ReportView.tsx).
 
 import type { CityId, CommuteResult, TravelMode } from "../types";
 import { getJson } from "./http";
