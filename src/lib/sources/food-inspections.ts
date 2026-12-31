@@ -53,9 +53,9 @@
 //     its newest record, not today.
 //   - San Francisco's file has a few inspections dated in the future, so every query stops at today.
 //
-// None of the three portals can return "the latest row per group". Each query instead takes
-// max(date || '|' || result) for every restaurant: the dates are written year first, so the
-// largest string belongs to the newest inspection and the result is read off its end.
+// Socrata cannot return "the latest row per group", so every query here (CKAN's too, to keep one
+// method) takes max(date || '|' || result) for each restaurant: the dates are written year first,
+// so the largest string belongs to the newest inspection and the result is read off its end.
 
 import type { CityId, Source } from "../types";
 import { boxAround, daysAgo, distanceM, floatingIso, periodLabel } from "../util";
