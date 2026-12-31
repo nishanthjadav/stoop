@@ -16,7 +16,10 @@ import { overallScore, verdict } from "./scoring";
 import { GeocodeError, geocode } from "./sources/geocode";
 import { ratedFoodNearby, serverKey } from "./sources/google";
 import { marketEnabled, marketRents } from "./listings/market";
+import { BEDROOM_LABELS } from "./constants";
+import { rentForSize } from "./rent-by-size";
 import { bikeShareNear } from "./sources/bikeshare";
+import { censusFor, censusSources } from "./sources/census-zip";
 import { nearbyPlaces, neighbourBuildings, summarisePlaces } from "./sources/overpass";
 import { rentSeriesNear } from "./sources/rent";
 import { sunHours } from "./sun";
@@ -31,7 +34,7 @@ import {
   rentTopic,
   safetyTopic,
 } from "./topics";
-import type { CityId, Facing, Geo, Profile, Report, Topic, TravelMode, UnitSettings } from "./types";
+import type { CityId, Facing, Geo, Profile, RentSeries, Report, Topic, TravelMode, UnitSettings } from "./types";
 
 type GeoResult = { ok: true; geo: Geo } | { ok: false; message: string };
 
@@ -155,6 +158,32 @@ async function settle<T>(promise: Promise<T>): Promise<Settled<T>> {
 
 const round5 = (n: number) => Math.round(n * 1e5) / 1e5;
 
+/** The estimated asking rent for the wanted home size in the ZIP code a rent series is for. */
+function sizedEstimate(city: CityId, series: RentSeries | null, bedrooms: number) {
+  const typical = series?.rent.at(-1)?.[1];
+  if (!series || !typical) return null;
+  const sized = rentForSize(city, series.zip, typical, bedrooms);
+  if (!sized) return null;
+  const size = BEDROOM_LABELS[bedrooms].toLowerCase();
+  return {
+    rent: sized.rent,
+    label: `Estimated rent, ${size}`,
+    note:
+      `Zillow's typical rent for all sizes, scaled by how a ${size} compares with all sizes ` +
+      `${sized.from === "zip" ? `in ${series.zip}` : `across ${CITIES[city].name}`} in census data.`,
+  };
+}
+
+function censusNote(zip: string) {
+  const entry = censusFor(zip);
+  if (!entry) return null;
+  return {
+    entry,
+    survey: censusSources.survey.release.replace("-", " to "),
+    hudYear: censusSources.hud.fiscalYear,
+  };
+}
+
 export type ReportResult = { ok: true; report: Report } | { ok: false; message: string };
 
 export async function buildReport(
@@ -196,7 +225,11 @@ export async function buildReport(
   const nearby = places.ok ? places.value : null;
   const topics: Topic[] = [
     trip.ok ? commuteTopic(trip.value, profile) : failed("commute"),
-    rentTopic(rentSeries, geo, profile, unit, { market: market.ok ? market.value : null }),
+    rentTopic(rentSeries, geo, profile, unit, {
+      market: market.ok ? market.value : null,
+      sized: sizedEstimate(city, rentSeries, profile.bedrooms),
+      census: rentSeries ? censusNote(rentSeries.zip) : null,
+    }),
     crime.ok ? safetyTopic(crime.value, geo) : failed("safety"),
     neighborhoodTopic(geo, nearby ? summarisePlaces(nearby.places) : null, rated.ok ? rated.value : null, {
       bikes: bikes.ok ? bikes.value : null,

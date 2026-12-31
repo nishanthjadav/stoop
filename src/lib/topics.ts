@@ -25,6 +25,7 @@ import type { RatedFood } from "./sources/google";
 import { BEDROOM_LABELS } from "./constants";
 import type { MarketRents } from "./listings/rentcast";
 import type { BikeShare } from "./sources/bikeshare";
+import type { ZipCensus } from "./sources/census-zip";
 import type { PlaceSummary } from "./sources/overpass";
 
 const SQ_M_PER_SQ_MI = 2_589_988;
@@ -166,6 +167,13 @@ function mortgagePayment(price: number): number {
 export interface RentExtras {
   /** Median asking rents by bedroom count for the ZIP code, from a listings service. */
   market?: MarketRents | null;
+  /**
+   * A rent for the wanted home size worked out another way (an estimate from census size
+   * ratios, or the middle of matching listings), with a sentence saying how.
+   */
+  sized?: { rent: number; label: string; note: string } | null;
+  /** What tenants pay now and HUD's benchmark, for the facts list. */
+  census?: { entry: ZipCensus; survey: string; hudYear: number | null } | null;
 }
 
 export function rentTopic(
@@ -195,7 +203,8 @@ export function rentTopic(
   const cityRent = latest(series.cityRent);
   const change = yearChange(series.rent);
   const cityChange = yearChange(series.cityRent);
-  const compared = unit.askingRent ?? sized?.median ?? rent;
+  const wanted = sized?.median ?? extras.sized?.rent ?? null;
+  const compared = unit.askingRent ?? wanted ?? rent;
   const reference = profile.rentMax ?? cityRent ?? rent;
   let score = 100 - (compared / reference - 0.8) * 100;
   if (change !== null && cityChange !== null) score -= clamp((change - cityChange) * 150, -8, 8);
@@ -217,6 +226,9 @@ export function rentTopic(
       note: `Across ${plural(sized.listings, "listing")} in ${extras.market.zip} now, from ${extras.market.source.name}.`,
     });
   }
+  if (!sized && extras.sized) {
+    facts.push({ label: extras.sized.label, value: formatDollars(extras.sized.rent), note: extras.sized.note });
+  }
   if (cityRent !== null) {
     facts.push({
       label: `Typical rent in ${cityName}`,
@@ -226,8 +238,12 @@ export function rentTopic(
   }
   if (unit.askingRent) {
     // Against homes of the same size when that is known, otherwise against all sizes.
-    const ratio = unit.askingRent / (sized?.median ?? rent);
-    const benchmark = sized ? `median for a ${size} here` : "typical rent here";
+    const ratio = unit.askingRent / (wanted ?? rent);
+    const benchmark = sized
+      ? `median for a ${size} here`
+      : wanted
+        ? `estimate for a ${size} here`
+        : "typical rent here";
     facts.push({
       label: "This listing",
       value: formatDollars(unit.askingRent),
@@ -256,17 +272,69 @@ export function rentTopic(
       note: `${valueChange !== null ? `${changeText(valueChange)[0].toUpperCase()}${changeText(valueChange).slice(1)}. ` : ""}About ${formatDollars(mortgagePayment(value))} a month to buy, with 20% down at ${(MORTGAGE_RATE * 100).toFixed(1)}% over 30 years.`,
     });
   }
+  const census = extras.census;
+  if (census) {
+    const index = Math.min(profile.bedrooms, 3);
+    const paid = census.entry.rentByBedroom[index];
+    if (paid !== null) {
+      const atCeiling = census.entry.topCoded?.rentByBedroom?.includes(index);
+      facts.push({
+        label: `What tenants pay now, ${size}`,
+        value: `${formatDollars(paid)}${atCeiling ? " or more" : ""}`,
+        note: `Median rent with utilities among current tenants in ${series.zip}, ${census.survey}. New leases usually cost more.`,
+      });
+    }
+    const benchmark = census.entry.hud?.[index];
+    if (benchmark) {
+      facts.push({
+        label: `HUD fair market rent, ${size}`,
+        value: formatDollars(benchmark),
+        note: `What HUD expects a modest ${size} to cost with utilities${census.hudYear ? `, fiscal year ${census.hudYear}` : ""}. Housing vouchers are set against it.`,
+      });
+    }
+    if (census.entry.vacancyRate !== null) {
+      const renters = census.entry.renterShare;
+      facts.push({
+        label: "Rentals standing empty",
+        value: `${(census.entry.vacancyRate * 100).toFixed(1)}%`,
+        note: renters !== null ? `${Math.round(renters * 100)}% of homes in ${series.zip} are rented.` : undefined,
+      });
+    }
+    if (census.entry.rentBurdenedShare !== null) {
+      const income = census.entry.medianIncome;
+      facts.push({
+        label: "Renters stretched by rent",
+        value: `${Math.round(census.entry.rentBurdenedShare * 100)}%`,
+        note:
+          "Pay 30% or more of their income in rent." +
+          (income !== null
+            ? ` Median household income is ${formatDollars(income)}${census.entry.topCoded?.medianIncome ? " or more" : ""} a year.`
+            : ""),
+      });
+    }
+  }
   const detail = sized
     ? `median asking rent for a ${size} in ${series.zip}`
-    : `typical rent in ${series.zip}${change !== null ? `, ${changeText(change)}` : ""}`;
+    : wanted
+      ? `estimated for a ${size} in ${series.zip}`
+      : `typical rent in ${series.zip}${change !== null ? `, ${changeText(change)}` : ""}`;
   return graded(
     "rent",
     score,
     formatDollars(compared),
     unit.askingRent ? "asked for this listing" : detail,
     facts,
-    sized && extras.market ? [source, extras.market.source] : [source],
-    `${formatDollars(compared)} ${unit.askingRent ? "asked" : sized ? `median for a ${size}` : "typical rent"}`,
+    [
+      source,
+      ...(sized && extras.market ? [extras.market.source] : []),
+      ...(census
+        ? [
+            { name: "US Census Bureau, American Community Survey", url: "https://www.census.gov/programs-surveys/acs" },
+            { name: "HUD Small Area Fair Market Rents", url: "https://www.huduser.gov/portal/datasets/fmr/smallarea/index.html" },
+          ]
+        : []),
+    ],
+    `${formatDollars(compared)} ${unit.askingRent ? "asked" : sized ? `median for a ${size}` : wanted ? `estimated for a ${size}` : "typical rent"}`,
   );
 }
 
