@@ -1,10 +1,9 @@
 import Link from "next/link";
-import { Suspense } from "react";
 import AddressInput from "@/components/AddressInput";
 import { Header } from "@/components/Header";
 import NavForm from "@/components/NavForm";
 import MapPanel, { type MapPin } from "@/components/MapPanel";
-import PagePending from "@/components/PagePending";
+import PagePending, { FreshSuspense } from "@/components/PagePending";
 import { Check, CitySelect, Grade } from "@/components/bits";
 import ui from "@/components/ui.module.css";
 import { currentUser } from "@/lib/auth";
@@ -32,7 +31,8 @@ const MEANINGFUL_GAP = 8;
 
 export default function ComparePage(props: PageProps<"/compare">) {
   return (
-    <Suspense
+    <FreshSuspense
+      on={["a", "ac", "b", "bc", "az", "bz"]}
       fallback={
         <PagePending
           splitWhen={[
@@ -45,7 +45,7 @@ export default function ComparePage(props: PageProps<"/compare">) {
       }
     >
       <CompareLoader searchParams={props.searchParams} />
-    </Suspense>
+    </FreshSuspense>
   );
 }
 

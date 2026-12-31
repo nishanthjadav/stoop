@@ -5,17 +5,18 @@
 
 import { useState } from "react";
 import AddressInput from "@/components/AddressInput";
-import {
-  ProgressBar,
-  formQuery,
-  usePendingNavigation,
-} from "@/components/NavForm";
+import { formQuery, usePendingNavigation } from "@/components/NavForm";
 import { Chevron } from "@/components/bits";
 import ui from "@/components/ui.module.css";
 import { CITIES, CITY_ORDER } from "@/lib/cities/meta";
 import { MAX_MINUTES_OPTIONS, TRAVEL_MODES } from "@/lib/constants";
-import { parseCity } from "@/lib/params";
-import { criteriaQuery, modeWords, type Criteria } from "@/lib/criteria";
+import {
+  AREA_SORTS,
+  criteriaQuery,
+  modeWords,
+  type AreaSort,
+  type Criteria,
+} from "@/lib/criteria";
 import styles from "./explore.module.css";
 
 export default function ExploreControls({
@@ -29,24 +30,6 @@ export default function ExploreControls({
   const [pending, navigate] = usePendingNavigation();
   // What is missing from the form, said in the page's own words instead of doing nothing.
   const [problem, setProblem] = useState<string | null>(null);
-  // The city being searched, which the form can change before the page catches up.
-  const [searching, setSearching] = useState(criteria.city);
-
-  // Ranking takes a few seconds, so say what is happening and sketch the list that is coming.
-  const loading = pending && (
-    <div className={`${styles.loading} fade`} role="status">
-      <ProgressBar />
-      <p className={ui.small}>
-        Ranking {CITIES[searching].name} areas on rent and commute, then grading
-        the best on safety and what&apos;s nearby…
-      </p>
-      {!hasResults &&
-        [0, 1, 2].map((row) => (
-          <div key={row} className={ui.skeleton} style={{ height: 72 }} />
-        ))}
-    </div>
-  );
-
   if (!open) {
     const parts = [CITIES[criteria.city].name];
     if (criteria.office)
@@ -70,21 +53,45 @@ export default function ExploreControls({
           >
             Change
           </button>
-          <label className={styles.nearMisses}>
-            <input
-              type="checkbox"
-              checked={!criteria.strict}
-              disabled={pending}
-              onChange={() =>
-                navigate(
-                  `/explore?${criteriaQuery({ ...criteria, strict: !criteria.strict })}`,
-                )
-              }
-            />
-            Include near misses
-          </label>
+          <div className={styles.tools}>
+            <label className={styles.sort}>
+              <span className={ui.muted}>Sort</span>
+              <span className={styles.sortSelect}>
+                <select
+                  value={criteria.sort}
+                  disabled={pending}
+                  onChange={(event) =>
+                    navigate(
+                      `/explore?${criteriaQuery({ ...criteria, sort: event.target.value as AreaSort })}`,
+                    )
+                  }
+                >
+                  {AREA_SORTS.filter(
+                    (option) => option.id !== "commute" || criteria.office,
+                  ).map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                <Chevron />
+              </span>
+            </label>
+            <label className={styles.nearMisses}>
+              <input
+                type="checkbox"
+                checked={!criteria.strict}
+                disabled={pending}
+                onChange={() =>
+                  navigate(
+                    `/explore?${criteriaQuery({ ...criteria, strict: !criteria.strict })}`,
+                  )
+                }
+              />
+              Include near misses
+            </label>
+          </div>
         </div>
-        {loading}
       </div>
     );
   }
@@ -113,7 +120,6 @@ export default function ExploreControls({
             return;
           }
           if (pending) return;
-          setSearching(parseCity(String(data.get("city") ?? "")));
           navigate(`/explore?${formQuery(event.currentTarget)}`);
         }}
       >
@@ -122,6 +128,9 @@ export default function ExploreControls({
           name="limits"
           value={criteria.strict ? "hard" : "flexible"}
         />
+        {criteria.sort !== "match" && (
+          <input type="hidden" name="sort" value={criteria.sort} />
+        )}
         <div className={styles.row}>
           <label className={ui.field} style={{ flex: "0 1 170px" }}>
             City
@@ -211,7 +220,6 @@ export default function ExploreControls({
           </p>
         )}
       </form>
-      {loading}
     </div>
   );
 }

@@ -37,8 +37,54 @@
   font-weight: 700;
 }
 
-.nearMisses {
+/* Sort and near misses, pushed to the right end of the summary line. */
+.tools {
   margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 24px;
+}
+
+.sort {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sortSelect {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.sortSelect select {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 44px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  padding: 0 20px 0 0;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.sortSelect select:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.sortSelect svg {
+  position: absolute;
+  right: 0;
+  pointer-events: none;
+}
+
+.nearMisses {
   min-height: 44px;
   display: flex;
   align-items: center;
@@ -75,17 +121,55 @@
 }
 
 .area {
-  padding: 14px 0 6px;
   border-bottom: 1px solid var(--line);
+}
+
+.areaHeading {
+  font: inherit;
+}
+
+/* The whole row is the button that opens it. */
+.areaHead {
+  width: 100%;
+  padding: 14px 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: none;
+  border: 0;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+
+.areaText {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-.areaHead {
+.chevron {
+  flex: none;
   display: flex;
-  align-items: center;
-  gap: 12px;
+  color: var(--muted);
+  transition: transform 0.25s var(--ease);
+}
+
+.chevron[data-open] {
+  transform: rotate(180deg);
+}
+
+.areaHead:hover .chevron {
+  color: var(--ink);
+}
+
+.detail {
+  padding: 0 0 12px 38px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .rank {
@@ -103,8 +187,6 @@
 }
 
 .areaName {
-  flex: 1;
-  min-width: 0;
   font-size: 19px;
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -119,6 +201,7 @@
 
 .areaScore {
   flex: none;
+  margin-left: 12px;
   font-family: var(--font-mono);
   font-weight: 500;
   font-size: 28px;
@@ -128,7 +211,6 @@
 
 /* One line of facts, separated by middle dots. */
 .facts {
-  padding-left: 38px;
   display: flex;
   flex-wrap: wrap;
   font-size: 15px;
@@ -151,13 +233,7 @@
   font-weight: 600;
 }
 
-.over {
-  color: var(--warn);
-  font-weight: 500;
-}
-
 .actions {
-  padding-left: 38px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -255,24 +331,11 @@
   border: 1.5px dashed var(--muted);
 }
 
-/* The criteria and, while a search runs, the note and placeholder rows under them. */
+/* The criteria: a one-line summary, or the full form. */
 .controls {
   display: flex;
   flex-direction: column;
   gap: 20px;
-}
-
-.loading {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-/* While a new search runs, the results it will replace step back. */
-.controls[data-pending] ~ * {
-  opacity: 0.4;
-  transition: opacity 0.25s var(--ease);
-  pointer-events: none;
 }
 
 .formProblem {

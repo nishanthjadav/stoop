@@ -5,6 +5,15 @@ import { MAX_MINUTES_OPTIONS, travelModesIn } from "./constants";
 import { first, parseCity } from "./params";
 import type { CityId, Profile, TravelMode } from "./types";
 
+/** How the areas are ordered: by overall fit, or by one thing alone. */
+export type AreaSort = "match" | "commute" | "rent";
+
+export const AREA_SORTS: { id: AreaSort; label: string }[] = [
+  { id: "match", label: "Best match" },
+  { id: "commute", label: "Shortest commute" },
+  { id: "rent", label: "Lowest rent" },
+];
+
 export interface Criteria {
   city: CityId;
   /** Office address as typed, or "" for none. */
@@ -15,6 +24,7 @@ export interface Criteria {
   rentMax: number | null;
   /** True: only areas inside both limits. False: near misses are included and flagged. */
   strict: boolean;
+  sort: AreaSort;
 }
 
 export const MODE_WORDS: Record<TravelMode, string> = {
@@ -41,13 +51,17 @@ export function parseCriteria(params: Record<string, string | string[] | undefin
   // Several ways to travel arrive as a repeated parameter: mode=transit&mode=bike.
   const modes = travelModesIn([params.mode].flat());
   const max = Number(first(params.max));
+  const office = "office" in params ? first(params.office) : (profile.officeAddress ?? "");
+  const sort = AREA_SORTS.find((option) => option.id === first(params.sort))?.id ?? "match";
   return {
     city: "city" in params ? parseCity(params.city) : profile.officeCity,
-    office: "office" in params ? first(params.office) : (profile.officeAddress ?? ""),
+    office,
     modes: modes.length ? modes : profile.travelModes,
     maxMinutes: MAX_MINUTES_OPTIONS.includes(max) ? max : profile.maxMinutes,
     rentMax: "rent" in params ? dollars(first(params.rent)) : profile.rentMax,
     strict: first(params.limits) !== "flexible",
+    // Without an office there is no commute to sort by.
+    sort: sort === "commute" && !office ? "match" : sort,
   };
 }
 
@@ -62,5 +76,6 @@ export function criteriaQuery(criteria: Criteria, extra: Record<string, string> 
     ...extra,
   });
   for (const mode of criteria.modes) query.append("mode", mode);
+  if (criteria.sort !== "match") query.set("sort", criteria.sort);
   return query.toString();
 }

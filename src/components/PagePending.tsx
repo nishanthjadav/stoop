@@ -103,3 +103,38 @@ export function ReportPending() {
     </div>
   );
 }
+
+function Keyed({ on, fallback, children }: { on: string[]; fallback: React.ReactNode; children: React.ReactNode }) {
+  const params = useSearchParams();
+  const key = on.map((name) => params.getAll(name).join(",")).join("|");
+  return (
+    <Suspense key={key} fallback={fallback}>
+      {children}
+    </Suspense>
+  );
+}
+
+/**
+ * A loading boundary that starts over whenever one of the named query parameters changes.
+ * A new search then goes straight to the placeholder for its results, laid out the way the
+ * results will be, instead of leaving the previous page on screen until they are ready.
+ */
+export function FreshSuspense({
+  on,
+  fallback,
+  children,
+}: {
+  /** The query parameters that make it a different search. */
+  on: string[];
+  fallback: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    // The URL is only known in the browser; the outer boundary covers the server's first render.
+    <Suspense fallback={fallback}>
+      <Keyed on={on} fallback={fallback}>
+        {children}
+      </Keyed>
+    </Suspense>
+  );
+}

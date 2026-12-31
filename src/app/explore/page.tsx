@@ -1,8 +1,7 @@
 import Link from "next/link";
-import { Suspense } from "react";
 import { Header } from "@/components/Header";
 import MapPanel, { type MapPin } from "@/components/MapPanel";
-import PagePending from "@/components/PagePending";
+import PagePending, { FreshSuspense } from "@/components/PagePending";
 import ui from "@/components/ui.module.css";
 import { currentUser } from "@/lib/auth";
 import { CITIES } from "@/lib/cities/meta";
@@ -28,7 +27,8 @@ export default function ExplorePage(props: PageProps<"/explore">) {
   return (
     // The office and budget come from the URL or the signed-in profile, so the ranking is
     // worked out at request time and streams in behind this placeholder.
-    <Suspense
+    <FreshSuspense
+      on={["city", "office", "mode", "max", "rent", "limits", "sort"]}
       fallback={
         <PagePending
           splitWhen={[["office"], ["rent"]]}
@@ -37,7 +37,7 @@ export default function ExplorePage(props: PageProps<"/explore">) {
       }
     >
       <ExploreLoader searchParams={props.searchParams} />
-    </Suspense>
+    </FreshSuspense>
   );
 }
 
@@ -65,6 +65,7 @@ async function ExploreLoader({
       rentMax: criteria.rentMax,
       priorities: profile.priorities,
       strict: criteria.strict,
+      sort: criteria.sort,
     });
   }
   const areas = suggestions?.areas ?? [];
@@ -134,6 +135,15 @@ async function ExploreLoader({
 
         {controls}
 
+        {suggestions?.relaxed && criteria.rentMax && (
+          <p className={ui.notice}>
+            No area&apos;s typical rent is within $
+            {criteria.rentMax.toLocaleString("en-US")} a month, but that figure
+            covers every home size. Studios and one-bedrooms often list for
+            less, so the closest areas are shown.
+          </p>
+        )}
+
         <AreaList
           rows={areas.map((area) => ({
             area,
@@ -142,10 +152,10 @@ async function ExploreLoader({
           criteria={criteria}
         />
         <p className={ui.small}>
-          Ranked on Zillow rent and a commute estimated from distance, then
-          graded on safety and what&apos;s nearby around the middle of each ZIP
-          code. Stoop holds no listings, so each area links to current ones
-          elsewhere.{" "}
+          Rent is Zillow&apos;s typical asking rent across all home sizes in the
+          ZIP code, so studios and older homes often list for less: check the
+          listing links before ruling an area out. The commute is estimated from
+          distance.{" "}
           {profile.priorities.length > 0 ? (
             <>
               Weighted toward{" "}

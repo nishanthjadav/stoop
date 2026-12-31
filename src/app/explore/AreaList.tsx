@@ -1,10 +1,12 @@
 "use client";
 
-// The ranked areas. Each row is two quiet lines; picking two with "Add to compare" offers
-// a side-by-side view of them.
+// The ranked areas. A row shows the name, the commute, the rent, and the score; opening it
+// shows the grades, links to listings, and "Add to compare". Picking two offers a
+// side-by-side view of them.
 
 import Link from "next/link";
 import { useState } from "react";
+import { Chevron } from "@/components/bits";
 import ui from "@/components/ui.module.css";
 import { MODE_WORDS, criteriaQuery, type Criteria } from "@/lib/criteria";
 import { isLowGrade } from "@/lib/scoring";
@@ -18,19 +20,43 @@ export interface AreaRowData {
 
 function Letter({ grade }: { grade: string | null }) {
   if (!grade) return <span className={ui.muted}>not graded</span>;
-  return <span className={isLowGrade(grade) ? styles.low : styles.letter}>{grade}</span>;
+  return (
+    <span className={isLowGrade(grade) ? styles.low : styles.letter}>
+      {grade}
+    </span>
+  );
 }
 
-export default function AreaList({ rows, criteria }: { rows: AreaRowData[]; criteria: Criteria }) {
+export default function AreaList({
+  rows,
+  criteria,
+}: {
+  rows: AreaRowData[];
+  criteria: Criteria;
+}) {
   // ZIP codes picked for comparing, oldest first. A third pick replaces the oldest.
   const [picked, setPicked] = useState<string[]>([]);
   const toggle = (zip: string) =>
-    setPicked((current) => (current.includes(zip) ? current.filter((z) => z !== zip) : [...current, zip].slice(-2)));
+    setPicked((current) =>
+      current.includes(zip)
+        ? current.filter((z) => z !== zip)
+        : [...current, zip].slice(-2),
+    );
+  // Rows start closed, showing only the commute, the rent, and the score.
+  const [opened, setOpened] = useState<string[]>([]);
+  const toggleOpen = (zip: string) =>
+    setOpened((current) =>
+      current.includes(zip)
+        ? current.filter((z) => z !== zip)
+        : [...current, zip],
+    );
   // Two ZIP codes can share a neighbourhood name, so the ZIP code is added when both are picked.
   const name = (zip: string) => {
     const found = rows.find((row) => row.area.zip === zip)?.area.name ?? zip;
     const shared =
-      picked.length === 2 && new Set(picked.map((z) => rows.find((r) => r.area.zip === z)?.area.name)).size === 1;
+      picked.length === 2 &&
+      new Set(picked.map((z) => rows.find((r) => r.area.zip === z)?.area.name))
+        .size === 1;
     return shared ? `${found} ${zip}` : found;
   };
 
@@ -43,65 +69,117 @@ export default function AreaList({ rows, criteria }: { rows: AreaRowData[]; crit
           const safety = topic("safety");
           const nearby = topic("neighborhood");
           const over: string[] = [];
-          if (area.overBudget > 0) over.push(`$${area.overBudget.toLocaleString("en-US")} over budget`);
-          if (area.overCommute > 0) over.push(`${area.overCommute} min over your longest trip`);
+          if (area.overBudget > 0)
+            over.push(
+              `Typical rent is $${area.overBudget.toLocaleString("en-US")} above your limit`,
+            );
+          if (area.overCommute > 0)
+            over.push(
+              `${over.length ? "the" : "The"} commute is ${area.overCommute} min over your longest trip`,
+            );
           const selected = picked.includes(area.zip);
+          const isOpen = opened.includes(area.zip);
           return (
-            <li key={area.zip} className={`${styles.area} reveal`} style={{ "--i": index + 2 } as React.CSSProperties}>
-              <div className={styles.areaHead}>
-                <span className={styles.rank} aria-hidden="true">
-                  {index + 1}
-                </span>
-                <h2 className={styles.areaName}>
-                  {area.name} <span className={styles.zip}>{area.zip}</span>
-                </h2>
-                {area.score === null ? (
-                  <span className={styles.areaScore}>–</span>
-                ) : (
-                  <>
-                    <span
-                      aria-hidden="true"
-                      className={`${styles.areaScore} count`}
-                      style={{ "--target": area.score, "--i": index + 2 } as React.CSSProperties}
-                    />
-                    <span className="sr-only">Scores {area.score} out of 100</span>
-                  </>
-                )}
-              </div>
-              <p className={styles.facts}>
-                {commute?.status === "ok" && (
-                  <span>
-                    {commute.headline} by {MODE_WORDS[area.commuteMode ?? criteria.modes[0]]}
-                  </span>
-                )}
-                <span>${area.rent.toLocaleString("en-US")} rent</span>
-                <span>
-                  Safety <Letter grade={safety?.grade ?? null} />
-                </span>
-                <span>
-                  Nearby <Letter grade={nearby?.grade ?? null} />
-                </span>
-                {over.map((text) => (
-                  <span key={text} className={styles.over}>
-                    {text}
-                  </span>
-                ))}
-              </p>
-              <p className={styles.actions}>
+            <li
+              key={area.zip}
+              className={`${styles.area} reveal`}
+              style={{ "--i": index + 2 } as React.CSSProperties}
+            >
+              {/* The row is a button: it opens the grades, the links to listings, and "Add to compare". */}
+              <h2 className={styles.areaHeading}>
                 <button
                   type="button"
-                  className={styles.textButton}
-                  aria-pressed={selected}
-                  onClick={() => toggle(area.zip)}
+                  className={styles.areaHead}
+                  aria-expanded={isOpen}
+                  aria-controls={`area-${area.zip}`}
+                  onClick={() => toggleOpen(area.zip)}
                 >
-                  {selected ? "Added to compare" : "Add to compare"}
+                  <span className={styles.rank} aria-hidden="true">
+                    {index + 1}
+                  </span>
+                  <span className={styles.areaText}>
+                    <span className={styles.areaName}>
+                      {area.name} <span className={styles.zip}>{area.zip}</span>
+                    </span>
+                    <span className={styles.facts}>
+                      {commute?.status === "ok" && (
+                        <span>
+                          {commute.headline} by{" "}
+                          {MODE_WORDS[area.commuteMode ?? criteria.modes[0]]}
+                        </span>
+                      )}
+                      <span>
+                        ${area.rent.toLocaleString("en-US")} typical rent
+                      </span>
+                      {over.length > 0 && <span>near miss</span>}
+                      {selected && <span>in compare</span>}
+                    </span>
+                  </span>
+                  {area.score === null ? (
+                    <span className={styles.areaScore}>–</span>
+                  ) : (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className={`${styles.areaScore} count`}
+                        style={
+                          {
+                            "--target": area.score,
+                            "--i": index + 2,
+                          } as React.CSSProperties
+                        }
+                      />
+                      <span className="sr-only">
+                        Scores {area.score} out of 100
+                      </span>
+                    </>
+                  )}
+                  <span
+                    className={styles.chevron}
+                    data-open={isOpen || undefined}
+                  >
+                    <Chevron size={16} />
+                  </span>
                 </button>
-                {links.map((link) => (
-                  <a key={link.label} href={link.url} target="_blank" rel="noreferrer">
-                    Listings on {link.label}
-                  </a>
-                ))}
-              </p>
+              </h2>
+              {isOpen && (
+                <div
+                  id={`area-${area.zip}`}
+                  className={`${styles.detail} fade`}
+                >
+                  <p className={styles.facts}>
+                    <span>
+                      Safety <Letter grade={safety?.grade ?? null} />
+                    </span>
+                    <span>
+                      Nearby <Letter grade={nearby?.grade ?? null} />
+                    </span>
+                  </p>
+                  {over.length > 0 && (
+                    <p className={ui.small}>{over.join(" and ")}</p>
+                  )}
+                  <p className={styles.actions}>
+                    <button
+                      type="button"
+                      className={styles.textButton}
+                      aria-pressed={selected}
+                      onClick={() => toggle(area.zip)}
+                    >
+                      {selected ? "Added to compare" : "Add to compare"}
+                    </button>
+                    {links.map((link) => (
+                      <a
+                        key={link.label}
+                        href={link.url}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Listings on {link.label}
+                      </a>
+                    ))}
+                  </p>
+                </div>
+              )}
             </li>
           );
         })}
@@ -111,12 +189,14 @@ export default function AreaList({ rows, criteria }: { rows: AreaRowData[]; crit
         <div className={`${ui.card} ${styles.compareBar} fade`} role="status">
           {picked.length === 1 ? (
             <span>
-              <strong>{name(picked[0])}</strong> added. Pick one more area to compare.
+              <strong>{name(picked[0])}</strong> added. Pick one more area to
+              compare.
             </span>
           ) : (
             <>
               <span>
-                <strong>{name(picked[0])}</strong> and <strong>{name(picked[1])}</strong>
+                <strong>{name(picked[0])}</strong> and{" "}
+                <strong>{name(picked[1])}</strong>
               </span>
               <Link
                 className={ui.button}
@@ -127,7 +207,11 @@ export default function AreaList({ rows, criteria }: { rows: AreaRowData[]; crit
               </Link>
             </>
           )}
-          <button type="button" className={styles.textButton} onClick={() => setPicked([])}>
+          <button
+            type="button"
+            className={styles.textButton}
+            onClick={() => setPicked([])}
+          >
             Clear
           </button>
         </div>

@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
-import { Suspense } from "react";
 import { Header } from "@/components/Header";
-import { ReportPending } from "@/components/PagePending";
+import { FreshSuspense, ReportPending } from "@/components/PagePending";
 import { SearchBar } from "@/components/bits";
 import ui from "@/components/ui.module.css";
 import { currentUser } from "@/lib/auth";
@@ -28,9 +27,9 @@ export default function ReportPage(props: PageProps<"/report">) {
   return (
     // The address comes from the URL and the profile from the session, so the whole
     // report is worked out at request time and streams in behind this placeholder.
-    <Suspense fallback={<ReportPending />}>
+    <FreshSuspense on={["city", "address"]} fallback={<ReportPending />}>
       <ReportLoader searchParams={props.searchParams} />
-    </Suspense>
+    </FreshSuspense>
   );
 }
 

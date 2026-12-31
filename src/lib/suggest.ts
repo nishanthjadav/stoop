@@ -15,6 +15,7 @@ import "server-only";
 import { cacheLife } from "next/cache";
 import { ADAPTERS } from "./cities";
 import { fastestEstimate } from "./commute";
+import type { AreaSort } from "./criteria";
 import { curve, overallScore } from "./scoring";
 import { geocodePoint } from "./sources/geocode";
 import { getJson } from "./sources/http";
@@ -40,6 +41,8 @@ export interface SuggestInput {
   priorities: TopicId[];
   /** True: only areas inside both limits. False: near misses are allowed and flagged. */
   strict: boolean;
+  /** Order by overall fit (the default), or by commute or rent alone. */
+  sort?: AreaSort;
 }
 
 export interface AreaSuggestion {
@@ -132,8 +135,19 @@ function shortlist(input: SuggestInput): { candidates: Candidate[]; total: numbe
   );
   const relaxed = input.strict && fits.length === 0;
   const pool = input.strict && !relaxed ? fits : nearMisses.length ? nearMisses : all;
+  // Commute and rent are known for every area, so sorting by one of them picks the true
+  // top of the city and grades just those. Sorting by fit grades a longer shortlist, because
+  // safety and what is nearby can reorder it.
+  const byOne =
+    input.sort === "rent"
+      ? (a: Candidate, b: Candidate) => a.area.rent - b.area.rent
+      : input.sort === "commute"
+        ? (a: Candidate, b: Candidate) => (a.commuteMinutes ?? Infinity) - (b.commuteMinutes ?? Infinity)
+        : null;
   return {
-    candidates: [...pool].sort((a, b) => b.prelim - a.prelim).slice(0, SHORTLIST_SIZE),
+    candidates: byOne
+      ? [...pool].sort(byOne).slice(0, SHOWN)
+      : [...pool].sort((a, b) => b.prelim - a.prelim).slice(0, SHORTLIST_SIZE),
     total: all.length,
     fitting: fits.length,
     relaxed,
@@ -262,7 +276,8 @@ async function grade(input: SuggestInput, candidates: Candidate[]): Promise<Area
 export async function suggestAreas(input: SuggestInput): Promise<Suggestions> {
   const { candidates, total, fitting, relaxed } = shortlist(input);
   const areas = await grade(input, candidates);
-  areas.sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
+  // Sorted by commute or rent, the shortlist is already in order.
+  if (!input.sort || input.sort === "match") areas.sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
   return { areas: areas.slice(0, SHOWN), total, fitting, relaxed };
 }
 

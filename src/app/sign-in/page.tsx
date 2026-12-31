@@ -3,8 +3,8 @@ import { Suspense } from "react";
 import { Header } from "@/components/Header";
 import ui from "@/components/ui.module.css";
 import { currentUser } from "@/lib/auth";
-import { googleConfigured } from "@/lib/google-auth";
 import { first } from "@/lib/params";
+import GoogleButton from "./GoogleButton";
 import SignInForm from "./SignInForm";
 import styles from "./sign-in.module.css";
 
@@ -39,8 +39,13 @@ export default function SignInPage(props: PageProps<"/sign-in">) {
           <LinkProblem searchParams={props.searchParams} />
         </Suspense>
         <div className="reveal" style={{ "--i": 2 } as React.CSSProperties}>
-          {/* In development the button always shows, and says what is missing if Google is not set up. */}
-          <SignInForm google={googleConfigured() || process.env.NODE_ENV !== "production"} />
+          <SignInForm
+            google={
+              <Suspense fallback={null}>
+                <GoogleButton />
+              </Suspense>
+            }
+          />
         </div>
       </main>
     </div>
