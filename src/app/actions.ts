@@ -4,11 +4,11 @@
 // trusting anything the browser sends about who is signed in.
 
 import { refresh } from "next/cache";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createLoginToken, currentUser, deliverLink, normaliseEmail, signOut } from "@/lib/auth";
 import { isCityId } from "@/lib/cities/meta";
 import { DEFAULT_CITY, FACINGS, MAX_MINUTES_OPTIONS, MAX_PRIORITIES, TOPIC_IDS, TRAVEL_MODES } from "@/lib/constants";
+import { siteOrigin } from "@/lib/origin";
 import { getProfile, isSaved, listSaved, removeSaved, saveAddress, saveProfile } from "@/lib/profile";
 import { geocodePoint } from "@/lib/sources/geocode";
 import type { Facing, Profile, TopicId, TravelMode } from "@/lib/types";
@@ -30,14 +30,6 @@ export type SignInState =
   | { status: "sent"; email: string }
   | { status: "dev"; email: string; link: string }
   | { status: "error"; message: string };
-
-async function siteOrigin(): Promise<string> {
-  if (process.env.APP_URL) return process.env.APP_URL.replace(/\/$/, "");
-  const list = await headers();
-  const host = list.get("x-forwarded-host") ?? list.get("host") ?? "localhost:3000";
-  const protocol = list.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
-  return `${protocol}://${host}`;
-}
 
 export async function requestSignInLink(_previous: SignInState, form: FormData): Promise<SignInState> {
   const email = normaliseEmail(text(form, "email"));

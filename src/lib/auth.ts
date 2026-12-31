@@ -1,5 +1,6 @@
-// Passwordless sign-in: the user enters an email, gets a single-use link, and the link
-// creates a session. A new email creates the account, so there is no separate sign-up.
+// Sign-in without a password, two ways: a single-use link sent by email, or Google
+// (see google-auth.ts). Either way the result is a verified email, and a new email creates
+// the account, so there is no separate sign-up.
 //
 // Only hashes of tokens and session ids are stored, so a copy of the database cannot be
 // used to sign in as someone.
@@ -10,6 +11,8 @@ import { cookies } from "next/headers";
 import { query } from "./db";
 
 const SESSION_COOKIE = "stoop_session";
+/** Holds the one-time value that ties a return from Google to the browser that started it. */
+export const GOOGLE_STATE_COOKIE = "stoop_google_state";
 const SESSION_DAYS = 30;
 const LINK_MINUTES = 15;
 
@@ -20,10 +23,7 @@ export interface User {
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
-export function normaliseEmail(input: string): string | null {
-  const email = input.trim().toLowerCase();
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254 ? email : null;
-}
+export { normaliseEmail } from "./email";
 
 /** Create a single-use sign-in token for an email and return it. */
 export async function createLoginToken(email: string): Promise<string> {
@@ -45,13 +45,21 @@ export async function signInWithToken(token: string): Promise<boolean> {
   );
   const row = rows[0];
   if (!row || Number(row.expires_at) < Date.now()) return false;
+  await signInWithEmail(row.email);
+  return true;
+}
 
+/**
+ * Start a session for an email, creating the account if it is new. Only call this once
+ * the email is proven to belong to whoever is asking: after a sign-in link or Google.
+ */
+export async function signInWithEmail(email: string): Promise<void> {
   await query("INSERT OR IGNORE INTO users (id, email, created_at) VALUES (?, ?, ?)", [
     randomUUID(),
-    row.email,
+    email,
     new Date().toISOString(),
   ]);
-  const [user] = await query<{ id: string }>("SELECT id FROM users WHERE email = ?", [row.email]);
+  const [user] = await query<{ id: string }>("SELECT id FROM users WHERE email = ?", [email]);
 
   const sessionId = randomBytes(32).toString("base64url");
   const expires = Date.now() + SESSION_DAYS * 86_400_000;
@@ -67,7 +75,6 @@ export async function signInWithToken(token: string): Promise<boolean> {
     path: "/",
     expires: new Date(expires),
   });
-  return true;
 }
 
 /** The signed-in user, or null. Reads the session cookie, so call it inside a Suspense boundary. */

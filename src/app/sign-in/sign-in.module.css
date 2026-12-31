@@ -1,18 +1,11 @@
 .main {
-  margin: 12vh auto auto;
+  margin: auto;
+  padding-bottom: 14vh;
   width: 100%;
   max-width: 440px;
   display: flex;
   flex-direction: column;
   gap: 28px;
-}
-
-.heading {
-  font-weight: 500;
-  font-size: clamp(32px, 3.6vw, 44px);
-  line-height: 1.08;
-  letter-spacing: -0.035em;
-  text-wrap: balance;
 }
 
 .form {
@@ -34,4 +27,21 @@
 
 .email:focus-visible {
   box-shadow: 0 0 0 1.5px var(--ink);
+}
+
+/* "or" between the email link and Google, with a hairline on each side. */
+.or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.or::before,
+.or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
 }
