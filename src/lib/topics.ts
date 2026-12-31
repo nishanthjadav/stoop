@@ -22,6 +22,8 @@ import type {
 } from "./types";
 import { clamp, formatDollars, formatInt, monthYear, plural, walkMinutes } from "./util";
 import type { RatedFood } from "./sources/google";
+import { BEDROOM_LABELS } from "./constants";
+import type { MarketRents } from "./listings/rentcast";
 import type { BikeShare } from "./sources/bikeshare";
 import type { PlaceSummary } from "./sources/overpass";
 
@@ -160,9 +162,27 @@ function mortgagePayment(price: number): number {
   return (loan * monthly) / (1 - (1 + monthly) ** -360);
 }
 
-export function rentTopic(series: RentSeries | null, geo: Geo, profile: Profile, unit: UnitSettings): Topic {
+/** Optional findings that add facts to the rent topic when their source answered. */
+export interface RentExtras {
+  /** Median asking rents by bedroom count for the ZIP code, from a listings service. */
+  market?: MarketRents | null;
+}
+
+export function rentTopic(
+  series: RentSeries | null,
+  geo: Geo,
+  profile: Profile,
+  unit: UnitSettings,
+  extras: RentExtras = {},
+): Topic {
   const cityName = CITIES[geo.city].name;
   const source: Source = { name: "Zillow Research", url: "https://www.zillow.com/research/data/" };
+  const size = BEDROOM_LABELS[profile.bedrooms].toLowerCase();
+  // The asking rent for the size of home the person wants, when a listings service has it.
+  // Three bedrooms stands for three or more, so the smallest of those sizes is used.
+  const sized = extras.market?.byBedroom.find((row) =>
+    profile.bedrooms >= 3 ? row.bedrooms >= 3 : row.bedrooms === profile.bedrooms,
+  );
   const rent = series ? latest(series.rent) : null;
   if (!series || rent === null) {
     return ungraded(
@@ -175,7 +195,7 @@ export function rentTopic(series: RentSeries | null, geo: Geo, profile: Profile,
   const cityRent = latest(series.cityRent);
   const change = yearChange(series.rent);
   const cityChange = yearChange(series.cityRent);
-  const compared = unit.askingRent ?? rent;
+  const compared = unit.askingRent ?? sized?.median ?? rent;
   const reference = profile.rentMax ?? cityRent ?? rent;
   let score = 100 - (compared / reference - 0.8) * 100;
   if (change !== null && cityChange !== null) score -= clamp((change - cityChange) * 150, -8, 8);
@@ -190,6 +210,13 @@ export function rentTopic(series: RentSeries | null, geo: Geo, profile: Profile,
         (borrowed ? ` Zillow has no figure for ${geo.zip}, so this is the nearest ZIP code that has one.` : ""),
     },
   ];
+  if (sized && extras.market) {
+    facts.push({
+      label: `Median asking rent, ${size}`,
+      value: formatDollars(sized.median),
+      note: `Across ${plural(sized.listings, "listing")} in ${extras.market.zip} now, from ${extras.market.source.name}.`,
+    });
+  }
   if (cityRent !== null) {
     facts.push({
       label: `Typical rent in ${cityName}`,
@@ -198,14 +225,16 @@ export function rentTopic(series: RentSeries | null, geo: Geo, profile: Profile,
     });
   }
   if (unit.askingRent) {
-    const ratio = unit.askingRent / rent;
+    // Against homes of the same size when that is known, otherwise against all sizes.
+    const ratio = unit.askingRent / (sized?.median ?? rent);
+    const benchmark = sized ? `median for a ${size} here` : "typical rent here";
     facts.push({
       label: "This listing",
       value: formatDollars(unit.askingRent),
       note:
         Math.abs(ratio - 1) < 0.03
-          ? "In line with the typical rent here."
-          : `${percent(ratio)} ${ratio > 1 ? "above" : "below"} the typical rent here.`,
+          ? `In line with the ${benchmark}.`
+          : `${percent(ratio)} ${ratio > 1 ? "above" : "below"} the ${benchmark}.`,
       bad: ratio > 1.1,
     });
   }
@@ -227,15 +256,17 @@ export function rentTopic(series: RentSeries | null, geo: Geo, profile: Profile,
       note: `${valueChange !== null ? `${changeText(valueChange)[0].toUpperCase()}${changeText(valueChange).slice(1)}. ` : ""}About ${formatDollars(mortgagePayment(value))} a month to buy, with 20% down at ${(MORTGAGE_RATE * 100).toFixed(1)}% over 30 years.`,
     });
   }
-  const detail = `typical rent in ${series.zip}${change !== null ? `, ${changeText(change)}` : ""}`;
+  const detail = sized
+    ? `median asking rent for a ${size} in ${series.zip}`
+    : `typical rent in ${series.zip}${change !== null ? `, ${changeText(change)}` : ""}`;
   return graded(
     "rent",
     score,
     formatDollars(compared),
     unit.askingRent ? "asked for this listing" : detail,
     facts,
-    [source],
-    `${formatDollars(compared)} ${unit.askingRent ? "asked" : "typical rent"}`,
+    sized && extras.market ? [source, extras.market.source] : [source],
+    `${formatDollars(compared)} ${unit.askingRent ? "asked" : sized ? `median for a ${size}` : "typical rent"}`,
   );
 }
 

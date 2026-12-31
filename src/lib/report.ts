@@ -15,6 +15,7 @@ import { commute } from "./commute";
 import { overallScore, verdict } from "./scoring";
 import { GeocodeError, geocode } from "./sources/geocode";
 import { ratedFoodNearby, serverKey } from "./sources/google";
+import { marketEnabled, marketRents } from "./listings/market";
 import { bikeShareNear } from "./sources/bikeshare";
 import { nearbyPlaces, neighbourBuildings, summarisePlaces } from "./sources/overpass";
 import { rentSeriesNear } from "./sources/rent";
@@ -174,7 +175,7 @@ export async function buildReport(
   const lng = round5(geo.lng);
   const hasOffice = profile.officeLat !== null && profile.officeLng !== null;
 
-  const [crime, noise, building, construction, places, rated, sun, trip, bikes] = await Promise.all([
+  const [crime, noise, building, construction, places, rated, sun, trip, bikes, market] = await Promise.all([
     settle(crimeFor(geo)),
     settle(noiseFor(geo)),
     settle(buildingFor(geo)),
@@ -188,13 +189,14 @@ export async function buildReport(
         : Promise.resolve(null),
     ),
     settle(bikesFor(city, lat, lng)),
+    settle(marketEnabled() && geo.zip ? marketRents(geo.zip) : Promise.resolve(null)),
   ]);
 
   const rentSeries = rentSeriesNear(city, geo.zip, geo.lat, geo.lng);
   const nearby = places.ok ? places.value : null;
   const topics: Topic[] = [
     trip.ok ? commuteTopic(trip.value, profile) : failed("commute"),
-    rentTopic(rentSeries, geo, profile, unit),
+    rentTopic(rentSeries, geo, profile, unit, { market: market.ok ? market.value : null }),
     crime.ok ? safetyTopic(crime.value, geo) : failed("safety"),
     neighborhoodTopic(geo, nearby ? summarisePlaces(nearby.places) : null, rated.ok ? rated.value : null, {
       bikes: bikes.ok ? bikes.value : null,
