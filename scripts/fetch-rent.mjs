@@ -30,6 +30,8 @@ const CITIES = [
   { id: "sf", city: "San Francisco", state: "CA" },
   { id: "chicago", city: "Chicago", state: "IL" },
   { id: "boston", city: "Boston", state: "MA" },
+  { id: "philly", city: "Philadelphia", state: "PA" },
+  { id: "pittsburgh", city: "Pittsburgh", state: "PA" },
 ];
 const MONTHS_KEPT = 72;
 

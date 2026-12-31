@@ -2,6 +2,8 @@ import type { CityAdapter, CityId } from "../types";
 import { boston } from "./boston";
 import { chicago } from "./chicago";
 import { nyc } from "./nyc";
+import { philly } from "./philly";
+import { pittsburgh } from "./pittsburgh";
 import { sf } from "./sf";
 
 /**
@@ -20,4 +22,6 @@ export const ADAPTERS: Record<CityId, CityAdapter> = {
   sf,
   chicago: withoutNoise(chicago),
   boston: withoutNoise(boston),
+  philly,
+  pittsburgh,
 };

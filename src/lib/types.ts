@@ -1,7 +1,7 @@
 // Shared types for Stoop. Everything here is plain data so it can cross the
 // server/client boundary and be stored by `use cache`.
 
-export type CityId = "nyc" | "sf" | "chicago" | "boston";
+export type CityId = "nyc" | "sf" | "chicago" | "boston" | "philly" | "pittsburgh";
 
 export type TopicId =
   | "commute"

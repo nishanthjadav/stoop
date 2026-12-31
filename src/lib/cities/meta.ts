@@ -74,9 +74,35 @@ export const CITIES: Record<CityId, CityMeta> = {
     transitName: "the T",
     timeZone: "America/New_York",
   },
+  philly: {
+    id: "philly",
+    name: "Philadelphia",
+    geocodeSuffix: "Philadelphia, PA",
+    state: "PA",
+    population: 1_603_797,
+    landSqMi: 134.4,
+    center: { lat: 39.9526, lng: -75.1652 },
+    bounds: { south: 39.86, north: 40.14, west: -75.29, east: -74.95 },
+    zillowCity: "Philadelphia",
+    transitName: "SEPTA",
+    timeZone: "America/New_York",
+  },
+  pittsburgh: {
+    id: "pittsburgh",
+    name: "Pittsburgh",
+    geocodeSuffix: "Pittsburgh, PA",
+    state: "PA",
+    population: 302_971,
+    landSqMi: 55.4,
+    center: { lat: 40.4406, lng: -79.9959 },
+    bounds: { south: 40.36, north: 40.51, west: -80.1, east: -79.86 },
+    zillowCity: "Pittsburgh",
+    transitName: "the T and buses",
+    timeZone: "America/New_York",
+  },
 };
 
-export const CITY_ORDER: CityId[] = ["nyc", "sf", "boston", "chicago"];
+export const CITY_ORDER: CityId[] = ["nyc", "sf", "boston", "chicago", "philly", "pittsburgh"];
 
 export function isCityId(value: unknown): value is CityId {
   return typeof value === "string" && value in CITIES;

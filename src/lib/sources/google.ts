@@ -28,7 +28,14 @@ const GOOGLE_MODE: Record<TravelMode, string> = {
 };
 
 // 8:30am local time (standard time) expressed as a UTC hour, for a typical morning departure.
-const MORNING_UTC_HOUR: Record<CityId, number> = { nyc: 13.5, boston: 13.5, chicago: 14.5, sf: 16.5 };
+const MORNING_UTC_HOUR: Record<CityId, number> = {
+  nyc: 13.5,
+  boston: 13.5,
+  philly: 13.5,
+  pittsburgh: 13.5,
+  chicago: 14.5,
+  sf: 16.5,
+};
 
 /** The next Tuesday at about 8:30am local time, as an RFC 3339 timestamp. */
 function nextWeekdayMorning(city: CityId, now: Date): string {

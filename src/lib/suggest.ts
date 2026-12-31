@@ -338,7 +338,14 @@ export async function areaOutlines(zips: string[]): Promise<AreaOutlines | null>
 
 /** Links to current rental listings in a ZIP code on outside sites. Stoop does not hold listings itself. */
 export function listingLinks(city: CityId, zip: string, rentMax: number | null): { label: string; url: string }[] {
-  const craigslist = { nyc: "newyork", sf: "sfbay", chicago: "chicago", boston: "boston" }[city];
+  const craigslist = {
+    nyc: "newyork",
+    sf: "sfbay",
+    chicago: "chicago",
+    boston: "boston",
+    philly: "philadelphia",
+    pittsburgh: "pittsburgh",
+  }[city];
   const price = rentMax ? `&max_price=${rentMax}` : "";
   return [
     { label: "Zillow", url: `https://www.zillow.com/homes/for_rent/${zip}_rb/` },
