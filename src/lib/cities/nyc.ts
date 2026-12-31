@@ -9,6 +9,7 @@
 //   wz6d-d3jb  Bedbug Reporting                             owners' yearly bedbug filings
 //   tesw-yqqr  Multiple Dwelling Registrations              HPD registration for a building
 //   feu5-w2e2  Registration Contacts                        managing agent and owner on that registration
+//   p937-wjvj  Rodent Inspection                            Health Department rat inspections by tax lot
 //   rbx6-tga4  DOB NOW: Build - Approved Permits            sidewalk sheds (scaffolding)
 //   w9ak-ipjd  DOB NOW: Build - Job Application Filings     new buildings
 //
@@ -200,6 +201,7 @@ async function building(geo: Geo): Promise<BuildingFacts> {
     { name: "NYC 311", url: "https://data.cityofnewyork.us/Social-Services/311-Service-Requests-from-2010-to-Present/erm2-nwe9" },
     { name: "Marshal evictions", url: "https://data.cityofnewyork.us/City-Government/Evictions/6z8x-wfk4" },
     { name: "HPD bedbug filings", url: "https://data.cityofnewyork.us/Housing-Development/Bedbug-Reporting/wz6d-d3jb" },
+    { name: "Health Department rodent inspections", url: "https://data.cityofnewyork.us/Health/Rodent-Inspection/p937-wjvj" },
   ];
   const bbl = geo.ids.bbl;
   if (!bbl || !/^\d{10}$/.test(bbl)) {
@@ -219,7 +221,7 @@ async function building(geo: Geo): Promise<BuildingFacts> {
   const threeYearsAgo = floatingIso(daysAgo(365 * 3));
   const today = floatingIso(new Date());
 
-  const [lots, violations, complaints, evictions, bedbugs, sheds, agent] = await Promise.all([
+  const [lots, violations, complaints, evictions, bedbugs, sheds, agent, ratChecks] = await Promise.all([
     soda<{ yearbuilt?: string; numfloors?: string; unitsres?: string; ownername?: string }>(HOST, "64uk-42ks", {
       select: "yearbuilt, numfloors, unitsres, ownername",
       where: `bbl = ${bbl}`,
@@ -256,6 +258,15 @@ async function building(geo: Geo): Promise<BuildingFacts> {
         })
       : Promise.resolve([]),
     managingAgent(bbl).catch(() => null),
+    // Inspections of the lot for rats. Baiting visits are treatments, not findings, so only
+    // inspections count. A few rows carry dates years in the future; those are left out.
+    soda<{ result?: string; count: string }>(HOST, "p937-wjvj", {
+      select: "result, count(*) as count",
+      where:
+        `bbl = '${bbl}' AND inspection_type in ('Initial', 'Compliance') ` +
+        `AND inspection_date >= '${threeYearsAgo}' AND inspection_date <= '${today}'`,
+      group: "result",
+    }).catch(() => []),
   ]);
 
   const lot = lots[0];
@@ -306,6 +317,20 @@ async function building(geo: Geo): Promise<BuildingFacts> {
       label: "Bedbugs",
       value: infested === 0 ? `No homes reported infested${through}` : `${plural(infested, "home")} reported infested${through}`,
       bad: infested > 0,
+    });
+  }
+  const inspections = ratChecks.reduce((sum, row) => sum + (num(row.count) ?? 0), 0);
+  if (inspections > 0) {
+    const withRats = ratChecks
+      .filter((row) => /rat activity/i.test(row.result ?? ""))
+      .reduce((sum, row) => sum + (num(row.count) ?? 0), 0);
+    notes.push({
+      label: "Rats",
+      value:
+        withRats === 0
+          ? `No rat activity in ${plural(inspections, "city inspection")} in 3 years`
+          : `Rat activity found in ${withRats} of ${plural(inspections, "city inspection")} in 3 years`,
+      bad: withRats > 0,
     });
   }
   const shed = sheds[0];
