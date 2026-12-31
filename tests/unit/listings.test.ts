@@ -64,12 +64,83 @@ test("a unit is shown but left out of the report lookup, and records without a r
   expect(toListing({ id: "z", price: 2000 })).toBeNull();
 });
 
-test("a short stay puts short-stay sites first; a year or more shows standard listings only", () => {
-  const area = { zip: "10012", name: "SoHo" };
-  const year = listingLinks("nyc", area, { rentMax: 4000, bedrooms: 1, stayMonths: 12 });
-  expect(year.map((group) => group.title)).toEqual(["Listings"]);
-  const summer = listingLinks("nyc", area, { rentMax: 4000, bedrooms: 1, stayMonths: 3 });
-  expect(summer[0].title).toBe("Short stays");
-  expect(summer[0].links.length).toBeGreaterThan(0);
-  expect(summer.length).toBe(2);
+const TODAY = new Date("2026-12-30T12:00:00Z");
+const urlOf = (groups: ReturnType<typeof listingLinks>, label: string) =>
+  groups.flatMap((group) => group.links).find((link) => link.label === label)?.url;
+
+test("a year or more shows standard listings and affordable housing, filtered to the search", () => {
+  const groups = listingLinks("nyc", { zip: "10012" }, { rentMax: 4000, bedrooms: 1, stayMonths: 12 }, TODAY);
+  expect(groups.map((group) => group.title)).toEqual(["Listings", "Affordable housing"]);
+  expect(urlOf(groups, "StreetEasy")).toBe("https://streeteasy.com/for-rent/nyc/price:-4000%7Cbeds:1%7Czip:10012");
+  expect(urlOf(groups, "Apartments.com")).toBe("https://www.apartments.com/new-york-ny-10012/1-bedrooms-under-4000/");
+  expect(urlOf(groups, "Zumper")).toBe("https://www.zumper.com/apartments-for-rent/new-york-ny/10012/1-beds/under-4000");
+  expect(urlOf(groups, "HotPads")).toBe("https://hotpads.com/10012/apartments-for-rent?beds=1&price=0-4000");
+  expect(urlOf(groups, "Trulia")).toBe("https://www.trulia.com/for_rent/10012_zip/1_beds/0-4000_price/");
+  expect(urlOf(groups, "Craigslist")).toBe(
+    "https://newyork.craigslist.org/search/apa?postal=10012&search_distance=1&max_price=4000&min_bedrooms=1&max_bedrooms=1",
+  );
+  const zillow = new URL(urlOf(groups, "Zillow")!);
+  expect(zillow.pathname).toBe("/new-york-ny-10012/rentals/");
+  const state = JSON.parse(zillow.searchParams.get("searchQueryState")!);
+  expect(state.filterState.mp).toEqual({ max: 4000 });
+  expect(state.filterState.beds).toEqual({ min: 1, max: 1 });
+});
+
+test("where a site's studio or city encoding is unconfirmed, the link is broader instead of guessed", () => {
+  const queens = listingLinks("nyc", { zip: "11104" }, { rentMax: 3500, bedrooms: 0, stayMonths: 12 }, TODAY);
+  // Outside Manhattan, Zillow gets the plain ZIP-code search.
+  expect(urlOf(queens, "Zillow")).toBe("https://www.zillow.com/homes/for_rent/11104_rb/");
+  expect(urlOf(queens, "StreetEasy")).toBe("https://streeteasy.com/for-rent/nyc/price:-3500%7Czip:11104");
+  expect(urlOf(queens, "Trulia")).toBe("https://www.trulia.com/for_rent/11104_zip/0-3500_price/");
+  expect(urlOf(queens, "Apartments.com")).toBe("https://www.apartments.com/new-york-ny-11104/studios-under-3500/");
+  // Only New York has StreetEasy.
+  const sf = listingLinks("sf", { zip: "94110" }, { rentMax: null, bedrooms: 2, stayMonths: 12 }, TODAY);
+  expect(urlOf(sf, "StreetEasy")).toBeUndefined();
+  expect(urlOf(sf, "Zumper")).toBe("https://www.zumper.com/apartments-for-rent/san-francisco-ca/94110/2-beds");
+  expect(urlOf(sf, "DAHLIA")).toBe("https://housing.sfgov.org/listings/for-rent");
+});
+
+test("a short stay puts sublet and furnished sites first, dated from the first of next month", () => {
+  const groups = listingLinks("nyc", { zip: "10012" }, { rentMax: 4000, bedrooms: 1, stayMonths: 3 }, TODAY);
+  expect(groups.map((group) => group.title)).toEqual(["Short stays", "Year leases"]);
+  expect(groups[0].links.map((link) => link.label)).toEqual([
+    "Leasebreak",
+    "Craigslist sublets",
+    "Furnished Finder",
+    "Airbnb monthly",
+    "Zumper short-term",
+    "Apartments.com short-term",
+    "June Homes",
+    "Blueground",
+  ]);
+  expect(urlOf(groups, "Leasebreak")).toBe(
+    "https://www.leasebreak.com/advanced-search?asm[minPrice]=0&asm[maxPrice]=4000&asm[apartmentSizeId]=2&asm[privateRoom]=entire&asm[show12mo]=No&asm[state]=1",
+  );
+  const airbnb = new URL(urlOf(groups, "Airbnb monthly")!);
+  expect(airbnb.pathname).toBe("/s/10012--New-York--NY/homes");
+  expect(airbnb.searchParams.get("monthly_start_date")).toBe("2027-01-01");
+  expect(airbnb.searchParams.get("monthly_end_date")).toBe("2027-04-01");
+  expect(airbnb.searchParams.get("monthly_length")).toBe("3");
+  expect(airbnb.searchParams.get("price_max")).toBe("4000");
+  const furnished = new URL(urlOf(groups, "Furnished Finder")!);
+  expect(furnished.pathname).toBe("/housing/us--ny--new-york");
+  expect(JSON.parse(furnished.searchParams.get("moveDate")!)).toEqual({ in: "2027-01-01" });
+  expect(JSON.parse(furnished.searchParams.get("filters")!)).toEqual({ bedroomCount: 1, exactMatchBedroom: true });
+  expect(urlOf(groups, "Apartments.com short-term")).toBe(
+    "https://www.apartments.com/new-york-ny-10012/1-bedrooms-under-4000/short-term/",
+  );
+});
+
+test("short-stay sites that do not cover a city are left out, and a studio uses each site's own code", () => {
+  const groups = listingLinks("pittsburgh", { zip: "15213" }, { rentMax: 2000, bedrooms: 0, stayMonths: 1 }, TODAY);
+  const labels = groups[0].links.map((link) => link.label);
+  expect(labels).not.toContain("Leasebreak");
+  expect(labels).not.toContain("Blueground");
+  expect(labels).not.toContain("June Homes");
+  const furnished = new URL(urlOf(groups, "Furnished Finder")!);
+  expect(furnished.pathname).toBe("/housing/us--pa--pittsburgh");
+  expect(JSON.parse(furnished.searchParams.get("filters")!).bedroomCount).toBe(9);
+  expect(urlOf(groups, "Zumper short-term")).toBe(
+    "https://www.zumper.com/apartments-for-rent/pittsburgh-pa/15213/studios/under-2000/short-term",
+  );
 });

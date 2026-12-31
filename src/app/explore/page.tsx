@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { connection } from "next/server";
 import { Header } from "@/components/Header";
 import MapPanel, { type MapPin } from "@/components/MapPanel";
 import PagePending, { FreshSuspense } from "@/components/PagePending";
@@ -89,6 +90,14 @@ async function ExploreLoader({
   const outlines = areas.length
     ? await areaOutlines(areas.map((a) => a.zip))
     : null;
+
+  // Short-stay sites need a move-in date; the links use the first of next month. Today's
+
+  // date is only meaningful for a real visit, so wait for one before reading the clock.
+
+  await connection();
+
+  const today = new Date();
 
   const pins: MapPin[] = areas.map((area, index) => ({
     kind: "letter",
@@ -186,11 +195,16 @@ async function ExploreLoader({
         <AreaList
           rows={areas.map((area) => ({
             area,
-            groups: listingLinks(criteria.city, area, {
-              rentMax: criteria.rentMax,
-              bedrooms: criteria.bedrooms,
-              stayMonths: criteria.stayMonths,
-            }),
+            groups: listingLinks(
+              criteria.city,
+              area,
+              {
+                rentMax: criteria.rentMax,
+                bedrooms: criteria.bedrooms,
+                stayMonths: criteria.stayMonths,
+              },
+              today,
+            ),
           }))}
           criteria={criteria}
         />
