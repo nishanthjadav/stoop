@@ -33,6 +33,8 @@ export interface ZipCensus {
    * figure for the metropolitan area, so a city's most expensive ZIP codes share one set.
    */
   hud?: number[];
+  /** The fiscal year of `hud`, when it is newer than the file's general HUD year. */
+  hudYear?: number;
 }
 
 interface CensusFile {

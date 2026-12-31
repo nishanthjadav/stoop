@@ -242,7 +242,7 @@ function censusNote(zip: string) {
   return {
     entry,
     survey: censusSources.survey.release.replace("-", " to "),
-    hudYear: censusSources.hud.fiscalYear,
+    hudYear: entry.hudYear ?? censusSources.hud.fiscalYear,
   };
 }
 

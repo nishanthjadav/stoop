@@ -239,7 +239,12 @@ async function hudFromMapService() {
   return { rents, fiscalYear, areas: [...areas], url: HUD_TABLE.replace(/\/1\/query$/, "") };
 }
 
-/** HUD's API, which needs a token: the same rents for the fiscal year in progress. */
+/**
+ * HUD's API, which needs a token: the same rents for the fiscal year in progress. It lists
+ * rents by ZIP code only for the metropolitan areas where HUD requires them (of Stoop's
+ * cities: Chicago, Philadelphia, and Pittsburgh). For the others it gives one figure for the
+ * whole area, which is skipped, so their ZIP codes keep the map service's figures.
+ */
 async function hudFromApi(token, areas) {
   const now = new Date();
   const fiscalYear = now.getUTCFullYear() + (now.getUTCMonth() >= 9 ? 1 : 0);
@@ -247,7 +252,11 @@ async function hudFromApi(token, areas) {
   for (const area of areas) {
     const body = await getJson(`${HUD_API}/${area}?year=${fiscalYear}`, { ...HEADERS, Authorization: `Bearer ${token}` });
     const rows = body.data?.basicdata;
-    if (!Array.isArray(rows)) throw new Error(`HUD's API has no ZIP code rents for ${area}`);
+    if (!Array.isArray(rows)) {
+      console.log(`  HUD's API has no ZIP code rents for ${body.data?.metro_name ?? area}; kept the map service's.`);
+      await sleep(500);
+      continue;
+    }
     for (const row of rows) {
       if (!wanted.has(row.zip_code)) continue;
       const values = hudRents([row.Efficiency, row["One-Bedroom"], row["Two-Bedroom"], row["Three-Bedroom"], row["Four-Bedroom"]]);
@@ -268,8 +277,14 @@ if (!token) {
 } else {
   try {
     const fromApi = await hudFromApi(token, hud.areas);
-    if (Object.keys(fromApi.rents).length < zipCodes.length * 0.8) throw new Error("HUD's API returned too few ZIP codes");
-    hud = fromApi;
+    // Where the API has a ZIP code, its figure replaces the map service's and carries its own year.
+    for (const [zip, rents] of Object.entries(fromApi.rents)) {
+      hud.rents[zip] = rents;
+      if (zips[zip]) zips[zip].hudYear = fromApi.fiscalYear;
+    }
+    console.log(
+      `  HUD's API gave fiscal year ${fromApi.fiscalYear} for ${Object.keys(fromApi.rents).length} ZIP codes; the rest are fiscal year ${hud.fiscalYear ?? "unknown"}.`,
+    );
   } catch (error) {
     console.warn(`Warning: ${error.message}. Kept the keyless map service's figures (fiscal year ${hud.fiscalYear ?? "unknown"}).`);
   }
