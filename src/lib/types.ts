@@ -223,7 +223,10 @@ export interface Profile {
   maxMinutes: number;
   rentMin: number | null;
   rentMax: number | null;
+  /** 0 is a studio; 3 means three or more. */
   bedrooms: number;
+  /** The shortest lease the person wants, in months. 12 means a standard year or longer. */
+  stayMonths: number;
   priorities: TopicId[];
   alerts: boolean;
 }

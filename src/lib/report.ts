@@ -8,6 +8,7 @@
 
 import "server-only";
 import { cacheLife } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 import { ADAPTERS } from "./cities";
 import { CITIES } from "./cities/meta";
 import { commute } from "./commute";
@@ -137,6 +138,8 @@ async function settle<T>(promise: Promise<T>): Promise<Settled<T>> {
   try {
     return { ok: true, value: await withDeadline(promise) };
   } catch (error) {
+    // A render that Next.js abandons part-way is not a failed source: let it stop.
+    unstable_rethrow(error);
     console.error("[stoop] a data source failed:", (error as Error).message);
     return { ok: false };
   }

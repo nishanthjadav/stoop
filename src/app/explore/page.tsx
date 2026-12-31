@@ -6,13 +6,18 @@ import ui from "@/components/ui.module.css";
 import { currentUser } from "@/lib/auth";
 import { CITIES } from "@/lib/cities/meta";
 import { reachKm } from "@/lib/commute";
-import { DEFAULT_PROFILE } from "@/lib/constants";
+import {
+  BEDROOM_LABELS,
+  DEFAULT_PROFILE,
+  isShortStay,
+  stayLabel,
+} from "@/lib/constants";
+import { listingLinks } from "@/lib/listings/links";
 import { modeWords, parseCriteria, type Criteria } from "@/lib/criteria";
 import { getProfile } from "@/lib/profile";
 import { TOPIC_NOUN, listWords } from "@/lib/scoring";
 import {
   areaOutlines,
-  listingLinks,
   resolveOffice,
   suggestAreas,
   type Suggestions,
@@ -28,7 +33,17 @@ export default function ExplorePage(props: PageProps<"/explore">) {
     // The office and budget come from the URL or the signed-in profile, so the ranking is
     // worked out at request time and streams in behind this placeholder.
     <FreshSuspense
-      on={["city", "office", "mode", "max", "rent", "limits", "sort"]}
+      on={[
+        "city",
+        "office",
+        "mode",
+        "max",
+        "rent",
+        "beds",
+        "stay",
+        "limits",
+        "sort",
+      ]}
       fallback={
         <PagePending
           splitWhen={[["office"], ["rent"]]}
@@ -63,6 +78,8 @@ async function ExploreLoader({
       modes: criteria.modes,
       maxMinutes: criteria.maxMinutes,
       rentMax: criteria.rentMax,
+      bedrooms: criteria.bedrooms,
+      stayMonths: criteria.stayMonths,
       priorities: profile.priorities,
       strict: criteria.strict,
       sort: criteria.sort,
@@ -135,27 +152,74 @@ async function ExploreLoader({
 
         {controls}
 
-        {suggestions?.relaxed && criteria.rentMax && (
+        {suggestions?.listingProblem && (
+          <p className={ui.notice}>{suggestions.listingProblem}</p>
+        )}
+        {isShortStay(criteria.stayMonths) && (
           <p className={ui.notice}>
-            No area&apos;s typical rent is within $
-            {criteria.rentMax.toLocaleString("en-US")} a month, but that figure
-            covers every home size. Studios and one-bedrooms often list for
-            less, so the closest areas are shown.
+            For a stay of {stayLabel(criteria.stayMonths).toLowerCase()}, most
+            standard listings will not fit: they expect a year. Open an area for
+            sublet and short-stay sites first. Short stays usually cost more
+            than the typical rent shown.
           </p>
         )}
+        {suggestions?.relaxed &&
+          criteria.rentMax &&
+          !suggestions.listingSource && (
+            <p className={ui.notice}>
+              No area&apos;s typical rent is within $
+              {criteria.rentMax.toLocaleString("en-US")} a month, but that
+              figure covers every home size. Studios and one-bedrooms often list
+              for less, so the closest areas are shown.
+            </p>
+          )}
+        {suggestions?.relaxed &&
+          criteria.rentMax &&
+          suggestions.listingSource && (
+            <p className={ui.notice}>
+              No {BEDROOM_LABELS[criteria.bedrooms].toLowerCase()} is listed
+              within ${criteria.rentMax.toLocaleString("en-US")} a month inside
+              your commute right now, so the closest areas are shown.
+            </p>
+          )}
 
         <AreaList
           rows={areas.map((area) => ({
             area,
-            links: listingLinks(criteria.city, area.zip, criteria.rentMax),
+            groups: listingLinks(criteria.city, area, {
+              rentMax: criteria.rentMax,
+              bedrooms: criteria.bedrooms,
+              stayMonths: criteria.stayMonths,
+            }),
           }))}
           criteria={criteria}
         />
         <p className={ui.small}>
-          Rent is Zillow&apos;s typical asking rent across all home sizes in the
-          ZIP code, so studios and older homes often list for less: check the
-          listing links before ruling an area out. The commute is estimated from
-          distance.{" "}
+          {suggestions?.listingSource ? (
+            <>
+              Listings are from{" "}
+              <a
+                href={suggestions.listingSource.url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {suggestions.listingSource.name}
+              </a>
+              , checked once a day
+              {suggestions.listingSource.truncated
+                ? "; there were more than could be fetched, so counts are a minimum"
+                : ""}
+              . An area with none is judged on Zillow&apos;s typical rent across
+              all home sizes.
+            </>
+          ) : (
+            <>
+              Rent is Zillow&apos;s typical asking rent across all home sizes in
+              the ZIP code, so studios and older homes often list for less:
+              check the listing sites before ruling an area out.
+            </>
+          )}{" "}
+          The commute is estimated from distance.{" "}
           {profile.priorities.length > 0 ? (
             <>
               Weighted toward{" "}

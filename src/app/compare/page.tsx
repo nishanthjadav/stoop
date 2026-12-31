@@ -361,6 +361,8 @@ async function AreaCompare({
           modes: criteria.modes,
           maxMinutes: criteria.maxMinutes,
           rentMax: criteria.rentMax,
+          bedrooms: criteria.bedrooms,
+          stayMonths: criteria.stayMonths,
           priorities: profile.priorities,
           strict: false,
         },

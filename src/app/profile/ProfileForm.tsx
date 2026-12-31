@@ -6,7 +6,14 @@ import AddressInput from "@/components/AddressInput";
 import { Chevron } from "@/components/bits";
 import ui from "@/components/ui.module.css";
 import { CITIES, CITY_ORDER } from "@/lib/cities/meta";
-import { MAX_MINUTES_OPTIONS, MAX_PRIORITIES, TOPIC_IDS, TRAVEL_MODES } from "@/lib/constants";
+import {
+  BEDROOM_LABELS,
+  MAX_MINUTES_OPTIONS,
+  MAX_PRIORITIES,
+  STAY_OPTIONS,
+  TOPIC_IDS,
+  TRAVEL_MODES,
+} from "@/lib/constants";
 import type { Profile, TopicId } from "@/lib/types";
 import styles from "./profile.module.css";
 
@@ -23,7 +30,6 @@ const PRIORITY_LABELS: Record<TopicId, string> = {
   coming: "What's coming",
 };
 
-const BEDROOMS = ["Studio", "1 bedroom", "2 bedrooms", "3 or more"];
 
 export default function ProfileForm({ profile }: { profile: Profile }) {
   const [state, action, pending] = useActionState(saveProfileAction, INITIAL);
@@ -113,7 +119,7 @@ export default function ProfileForm({ profile }: { profile: Profile }) {
       </section>
 
       <section className={styles.section}>
-        <h2 className={styles.sectionTitle}>Budget</h2>
+        <h2 className={styles.sectionTitle}>Home</h2>
         <div className={styles.sectionBody}>
           <div className={styles.row}>
             <label className={ui.field} style={{ flex: "1 1 110px" }}>
@@ -140,9 +146,22 @@ export default function ProfileForm({ profile }: { profile: Profile }) {
               Bedrooms
               <span className={ui.selectWrap}>
                 <select name="bedrooms" defaultValue={profile.bedrooms}>
-                  {BEDROOMS.map((label, index) => (
+                  {BEDROOM_LABELS.map((label, index) => (
                     <option key={label} value={index}>
                       {label}
+                    </option>
+                  ))}
+                </select>
+                <Chevron size={16} />
+              </span>
+            </label>
+            <label className={ui.field} style={{ flex: "1 1 160px" }}>
+              Length of stay
+              <span className={ui.selectWrap}>
+                <select name="stayMonths" defaultValue={profile.stayMonths}>
+                  {STAY_OPTIONS.map((option) => (
+                    <option key={option.months} value={option.months}>
+                      {option.label}
                     </option>
                   ))}
                 </select>

@@ -4,7 +4,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { isCityId } from "./cities/meta";
 import { query } from "./db";
-import { DEFAULT_PROFILE, FACINGS, MAX_PRIORITIES, TOPIC_IDS, travelModesIn } from "./constants";
+import { DEFAULT_PROFILE, FACINGS, MAX_PRIORITIES, STAY_OPTIONS, TOPIC_IDS, travelModesIn } from "./constants";
 import type { CityId, Facing, Profile, TopicId } from "./types";
 
 interface ProfileRow {
@@ -17,6 +17,7 @@ interface ProfileRow {
   rent_min: number | null;
   rent_max: number | null;
   bedrooms: number;
+  stay_months: number | null;
   priorities: string;
   alerts: number;
 }
@@ -43,6 +44,9 @@ export async function getProfile(userId: string): Promise<Profile> {
     rentMin: row.rent_min === null ? null : Number(row.rent_min),
     rentMax: row.rent_max === null ? null : Number(row.rent_max),
     bedrooms: Number(row.bedrooms),
+    stayMonths: STAY_OPTIONS.some((option) => option.months === Number(row.stay_months))
+      ? Number(row.stay_months)
+      : DEFAULT_PROFILE.stayMonths,
     priorities,
     alerts: Boolean(row.alerts),
   };
@@ -51,13 +55,14 @@ export async function getProfile(userId: string): Promise<Profile> {
 export async function saveProfile(userId: string, profile: Profile): Promise<void> {
   await query(
     `INSERT INTO profiles (user_id, office_city, office_address, office_lat, office_lng, travel_mode,
-                           max_minutes, rent_min, rent_max, bedrooms, priorities, alerts)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                           max_minutes, rent_min, rent_max, bedrooms, stay_months, priorities, alerts)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (user_id) DO UPDATE SET
        office_city = excluded.office_city, office_address = excluded.office_address, office_lat = excluded.office_lat,
        office_lng = excluded.office_lng, travel_mode = excluded.travel_mode,
        max_minutes = excluded.max_minutes, rent_min = excluded.rent_min, rent_max = excluded.rent_max,
-       bedrooms = excluded.bedrooms, priorities = excluded.priorities, alerts = excluded.alerts`,
+       bedrooms = excluded.bedrooms, stay_months = excluded.stay_months,
+       priorities = excluded.priorities, alerts = excluded.alerts`,
     [
       userId,
       profile.officeCity,
@@ -69,6 +74,7 @@ export async function saveProfile(userId: string, profile: Profile): Promise<voi
       profile.rentMin,
       profile.rentMax,
       profile.bedrooms,
+      profile.stayMonths,
       JSON.stringify(profile.priorities.slice(0, MAX_PRIORITIES)),
       profile.alerts ? 1 : 0,
     ],

@@ -1,7 +1,7 @@
 "use client";
 
 // The ranked areas. A row shows the name, the commute, the rent, and the score; opening it
-// shows the grades, links to listings, and "Add to compare". Picking two offers a
+// shows the grades, any matching listings, sites to search for more, and "Add to compare". Picking two offers a
 // side-by-side view of them.
 
 import Link from "next/link";
@@ -10,12 +10,26 @@ import { Chevron } from "@/components/bits";
 import ui from "@/components/ui.module.css";
 import { MODE_WORDS, criteriaQuery, type Criteria } from "@/lib/criteria";
 import { isLowGrade } from "@/lib/scoring";
+import type { LinkGroup } from "@/lib/listings/links";
+import { reportHref } from "@/lib/params";
 import type { AreaSuggestion } from "@/lib/suggest";
+import { plural } from "@/lib/util";
 import styles from "./explore.module.css";
 
 export interface AreaRowData {
   area: AreaSuggestion;
-  links: { label: string; url: string }[];
+  /** Outside sites to search for listings in this area, grouped by kind of lease. */
+  groups: LinkGroup[];
+}
+
+function bedroomText(bedrooms: number | null): string | null {
+  if (bedrooms === null) return null;
+  return bedrooms === 0 ? "Studio" : plural(bedrooms, "bedroom");
+}
+
+function listedText(days: number | null): string | null {
+  if (days === null) return null;
+  return days <= 0 ? "listed today" : `listed ${plural(days, "day")} ago`;
 }
 
 function Letter({ grade }: { grade: string | null }) {
@@ -63,7 +77,7 @@ export default function AreaList({
   return (
     <>
       <ol className={styles.list}>
-        {rows.map(({ area, links }, index) => {
+        {rows.map(({ area, groups }, index) => {
           const topic = (id: string) => area.topics.find((t) => t.id === id);
           const commute = topic("commute");
           const safety = topic("safety");
@@ -108,9 +122,16 @@ export default function AreaList({
                           {MODE_WORDS[area.commuteMode ?? criteria.modes[0]]}
                         </span>
                       )}
-                      <span>
-                        ${area.rent.toLocaleString("en-US")} typical rent
-                      </span>
+                      {area.rentBasis === "listings" && area.listings ? (
+                        <span>
+                          {plural(area.listings.count, "listing")} from $
+                          {area.listings.from.toLocaleString("en-US")}
+                        </span>
+                      ) : (
+                        <span>
+                          ${area.rent.toLocaleString("en-US")} typical rent
+                        </span>
+                      )}
                       {over.length > 0 && <span>near miss</span>}
                       {selected && <span>in compare</span>}
                     </span>
@@ -158,6 +179,61 @@ export default function AreaList({
                   {over.length > 0 && (
                     <p className={ui.small}>{over.join(" and ")}</p>
                   )}
+                  {area.listings && area.listings.count === 0 && (
+                    <p className={ui.small}>
+                      No listing matches right now. The sites below may have
+                      more.
+                    </p>
+                  )}
+                  {area.listings && area.listings.count > 0 && (
+                    <ul className={styles.homes}>
+                      {area.listings.sample.map((home) => (
+                        <li key={home.id}>
+                          {/* Each listing opens Stoop's own report for that address, with its asking rent filled in. */}
+                          <Link
+                            href={reportHref(criteria.city, home.lookup, { askingRent: home.rent })}
+                          >
+                            <span className={styles.homeRent}>
+                              ${home.rent.toLocaleString("en-US")}
+                            </span>
+                            <span className={styles.homeAddress}>
+                              {home.address}
+                            </span>
+                            <span className={styles.homeNote}>
+                              {[
+                                bedroomText(home.bedrooms),
+                                listedText(home.daysOnMarket),
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </span>
+                          </Link>
+                        </li>
+                      ))}
+                      {area.listings.count > area.listings.sample.length && (
+                        <li className={ui.small}>
+                          and{" "}
+                          {area.listings.count - area.listings.sample.length}{" "}
+                          more
+                        </li>
+                      )}
+                    </ul>
+                  )}
+                  {groups.map((group) => (
+                    <p key={group.title} className={styles.actions}>
+                      <span className={styles.groupTitle}>{group.title}</span>
+                      {group.links.map((link) => (
+                        <a
+                          key={link.label}
+                          href={link.url}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          {link.label}
+                        </a>
+                      ))}
+                    </p>
+                  ))}
                   <p className={styles.actions}>
                     <button
                       type="button"
@@ -167,16 +243,6 @@ export default function AreaList({
                     >
                       {selected ? "Added to compare" : "Add to compare"}
                     </button>
-                    {links.map((link) => (
-                      <a
-                        key={link.label}
-                        href={link.url}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        Listings on {link.label}
-                      </a>
-                    ))}
                   </p>
                 </div>
               )}

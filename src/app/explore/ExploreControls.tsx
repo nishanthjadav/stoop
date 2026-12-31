@@ -9,7 +9,14 @@ import { formQuery, usePendingNavigation } from "@/components/NavForm";
 import { Chevron } from "@/components/bits";
 import ui from "@/components/ui.module.css";
 import { CITIES, CITY_ORDER } from "@/lib/cities/meta";
-import { MAX_MINUTES_OPTIONS, TRAVEL_MODES } from "@/lib/constants";
+import {
+  BEDROOM_LABELS,
+  MAX_MINUTES_OPTIONS,
+  STAY_OPTIONS,
+  TRAVEL_MODES,
+  isShortStay,
+  stayLabel,
+} from "@/lib/constants";
 import {
   AREA_SORTS,
   criteriaQuery,
@@ -38,10 +45,13 @@ export default function ExploreControls({
         `${criteria.maxMinutes} min by ${modeWords(criteria.modes)}`,
       );
     parts.push(
+      BEDROOM_LABELS[criteria.bedrooms].toLowerCase(),
       criteria.rentMax
         ? `up to $${criteria.rentMax.toLocaleString("en-US")}`
         : "any rent",
     );
+    if (isShortStay(criteria.stayMonths))
+      parts.push(stayLabel(criteria.stayMonths).toLowerCase());
     return (
       <div className={styles.controls} data-pending={pending || undefined}>
         <div className={styles.summary}>
@@ -179,6 +189,34 @@ export default function ExploreControls({
                 {MAX_MINUTES_OPTIONS.map((minutes) => (
                   <option key={minutes} value={minutes}>
                     {minutes} min
+                  </option>
+                ))}
+              </select>
+              <Chevron size={16} />
+            </span>
+          </label>
+        </div>
+        <div className={styles.row} style={{ alignItems: "flex-end" }}>
+          <label className={ui.field} style={{ flex: "1 1 130px" }}>
+            Bedrooms
+            <span className={ui.selectWrap}>
+              <select name="beds" defaultValue={criteria.bedrooms}>
+                {BEDROOM_LABELS.map((label, index) => (
+                  <option key={label} value={index}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <Chevron size={16} />
+            </span>
+          </label>
+          <label className={ui.field} style={{ flex: "1 1 150px" }}>
+            Length of stay
+            <span className={ui.selectWrap}>
+              <select name="stay" defaultValue={criteria.stayMonths}>
+                {STAY_OPTIONS.map((option) => (
+                  <option key={option.months} value={option.months}>
+                    {option.label}
                   </option>
                 ))}
               </select>

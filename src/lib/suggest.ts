@@ -7,15 +7,26 @@
 //   2. The best SHORTLIST_SIZE on commute and rent are then graded live on safety and on
 //      what is nearby, and the final ranking uses all four topics.
 //
+// With a listings service connected (see listings/index.ts), stage 1 also knows which areas
+// have homes on the market that match the bedrooms and budget asked for. An area with a
+// matching listing fits the budget whatever its typical rent, and its rent becomes the
+// middle asking rent of those listings.
+//
 // What to know about the numbers: each area is measured around one point, the centre of
 // the addresses in its ZIP code (see scripts/fetch-rent.mjs), so a large or uneven ZIP code
 // is only roughly represented. Crime is counted within 400 to 600 m of that point.
 
 import "server-only";
 import { cacheLife } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 import { ADAPTERS } from "./cities";
-import { fastestEstimate } from "./commute";
+import { CITIES } from "./cities/meta";
+import { fastestEstimate, reachKm } from "./commute";
 import type { AreaSort } from "./criteria";
+import { isShortStay } from "./constants";
+import { searchListings, listingsEnabled } from "./listings";
+import { ListingsError } from "./listings/rentcast";
+import type { AreaListings, Listing, ListingResult } from "./listings/types";
 import { curve, overallScore } from "./scoring";
 import { geocodePoint } from "./sources/geocode";
 import { getJson } from "./sources/http";
@@ -27,6 +38,8 @@ import { clamp, distanceM } from "./util";
 
 const SHORTLIST_SIZE = 16;
 const SHOWN = 8;
+/** How many of an area's matching listings are sent to the page. */
+const LISTINGS_SHOWN = 5;
 /** In flexible mode, areas further over than this are not "near misses" and are left out. */
 const MAX_OVER_MINUTES = 20;
 const MAX_OVER_BUDGET = 0.25;
@@ -38,6 +51,10 @@ export interface SuggestInput {
   modes: TravelMode[];
   maxMinutes: number;
   rentMax: number | null;
+  /** 0 is a studio; 3 means three or more. Only real listings can be filtered by it. */
+  bedrooms: number;
+  /** The shortest lease wanted, in months; 12 is a standard year or longer. */
+  stayMonths: number;
   priorities: TopicId[];
   /** True: only areas inside both limits. False: near misses are allowed and flagged. */
   strict: boolean;
@@ -51,6 +68,10 @@ export interface AreaSuggestion {
   lat: number;
   lng: number;
   rent: number;
+  /** Where `rent` comes from: listings on the market now, or Zillow's typical figure for all sizes. */
+  rentBasis: "listings" | "typical";
+  /** Matching homes on the market. Null when no listings service is connected or it was not asked. */
+  listings: AreaListings | null;
   commuteMinutes: number | null;
   /** The way of travelling that gives that time: the quickest of the ones asked for. */
   commuteMode: TravelMode | null;
@@ -70,10 +91,18 @@ export interface Suggestions {
   fitting: number;
   /** True when hard limits were asked for but nothing fitted, so near misses are shown instead. */
   relaxed: boolean;
+  /** Where listings came from, when a listings service answered. */
+  listingSource: { name: string; url: string; truncated: boolean } | null;
+  /** Why listings are missing although a listings service is connected, in plain words. */
+  listingProblem: string | null;
 }
 
 interface Candidate {
   area: ZipArea;
+  /** The rent the area is judged on: the middle matching listing, or the typical rent. */
+  rent: number;
+  /** Matching listings, cheapest first. Null when listings were not searched. */
+  listings: Listing[] | null;
   commuteMinutes: number | null;
   commuteMode: TravelMode | null;
   distanceKm: number | null;
@@ -103,8 +132,63 @@ function overrunPenalty(overBudget: number, rentMax: number | null, overCommute:
   return budgetShare * 80 + overCommute;
 }
 
+const KM_PER_MILE = 1.609344;
+
+/**
+ * Homes on the market that match the bedrooms and budget, within reach of the office (or
+ * across the city when no office is given). Null when no listings service is connected,
+ * when the stay is short (these are standard leases), or when the service fails: Explore
+ * then falls back to typical rents.
+ */
+async function matchingListings(
+  input: SuggestInput,
+): Promise<{ found: ListingResult | null; problem: string | null }> {
+  if (!listingsEnabled() || isShortStay(input.stayMonths)) return { found: null, problem: null };
+  const bounds = CITIES[input.city].bounds;
+  const centre = input.office ?? CITIES[input.city].center;
+  // ZIP codes are judged at their middle point, so look a little past the commute limit.
+  const radiusKm = input.office
+    ? reachKm(input.maxMinutes, input.modes) + 2.5
+    : distanceM(bounds.south, bounds.west, bounds.north, bounds.east) / 2000;
+  try {
+    const found = await searchListings({
+      // Rounded so that nearby searches share one cached answer.
+      lat: Math.round(centre.lat * 1000) / 1000,
+      lng: Math.round(centre.lng * 1000) / 1000,
+      radiusMiles: Math.ceil((radiusKm / KM_PER_MILE) * 2) / 2,
+      rentMax: input.rentMax,
+      bedrooms: input.bedrooms,
+    });
+    return { found, problem: null };
+  } catch (error) {
+    // A render that Next.js abandons part-way is not a failed lookup: let it stop.
+    unstable_rethrow(error);
+    console.error("[stoop] listings failed to load:", (error as Error).message);
+    return {
+      found: null,
+      problem:
+        error instanceof ListingsError && /allowance/.test(error.message)
+          ? "This month's listing lookups are used up, so areas are judged on typical rent until next month."
+          : "Listings could not be loaded just now, so areas are judged on typical rent.",
+    };
+  }
+}
+
+function byZip(found: ListingResult | null): Map<string, Listing[]> | null {
+  if (!found) return null;
+  const groups = new Map<string, Listing[]>();
+  for (const listing of found.listings) {
+    if (!listing.zip) continue;
+    const group = groups.get(listing.zip) ?? [];
+    group.push(listing);
+    groups.set(listing.zip, group);
+  }
+  for (const group of groups.values()) group.sort((a, b) => a.rent - b.rent);
+  return groups;
+}
+
 /** Every ZIP code in the city, scored on the two things known without asking anyone: rent and distance. */
-function allCandidates(input: SuggestInput): Candidate[] {
+function allCandidates(input: SuggestInput, listings: Map<string, Listing[]> | null = null): Candidate[] {
   const reference = input.rentMax ?? cityRent(input.city) ?? 3000;
   const weight = (id: TopicId) => (input.priorities.includes(id) ? 2 : 1);
   return zipAreas(input.city).map((area) => {
@@ -114,21 +198,27 @@ function allCandidates(input: SuggestInput): Candidate[] {
     const quickest = distanceKm === null ? null : fastestEstimate(distanceKm, input.modes);
     const commuteMinutes = quickest?.minutes ?? null;
     const commuteMode = quickest?.mode ?? null;
-    const overBudget = input.rentMax && area.rent > input.rentMax ? area.rent - input.rentMax : 0;
+    const matches = listings ? (listings.get(area.zip) ?? []) : null;
+    // With matching homes on the market, the area is judged on their middle asking rent.
+    const rent = matches?.length ? matches[Math.floor((matches.length - 1) / 2)].rent : area.rent;
+    const overBudget = input.rentMax && rent > input.rentMax ? rent - input.rentMax : 0;
     const overCommute = commuteMinutes !== null && commuteMinutes > input.maxMinutes ? commuteMinutes - input.maxMinutes : 0;
-    let total = rentFit(area.rent, reference) * weight("rent");
+    let total = rentFit(rent, reference) * weight("rent");
     let weights = weight("rent");
     if (commuteMinutes !== null) {
       total += (curve(commuteMinutes, COMMUTE_CURVE) - (overCommute > 0 ? 8 : 0)) * weight("commute");
       weights += weight("commute");
     }
     const prelim = total / weights - overrunPenalty(overBudget, input.rentMax, overCommute);
-    return { area, commuteMinutes, commuteMode, distanceKm, overBudget, overCommute, prelim };
+    return { area, rent, listings: matches, commuteMinutes, commuteMode, distanceKm, overBudget, overCommute, prelim };
   });
 }
 
-function shortlist(input: SuggestInput): { candidates: Candidate[]; total: number; fitting: number; relaxed: boolean } {
-  const all = allCandidates(input);
+function shortlist(
+  input: SuggestInput,
+  listings: Map<string, Listing[]> | null,
+): { candidates: Candidate[]; total: number; fitting: number; relaxed: boolean } {
+  const all = allCandidates(input, listings);
   const fits = all.filter((c) => c.overBudget === 0 && c.overCommute === 0);
   const nearMisses = all.filter(
     (c) => c.overCommute <= MAX_OVER_MINUTES && c.overBudget <= (input.rentMax ?? Infinity) * MAX_OVER_BUDGET,
@@ -140,7 +230,7 @@ function shortlist(input: SuggestInput): { candidates: Candidate[]; total: numbe
   // safety and what is nearby can reorder it.
   const byOne =
     input.sort === "rent"
-      ? (a: Candidate, b: Candidate) => a.area.rent - b.area.rent
+      ? (a: Candidate, b: Candidate) => a.rent - b.rent
       : input.sort === "commute"
         ? (a: Candidate, b: Candidate) => (a.commuteMinutes ?? Infinity) - (b.commuteMinutes ?? Infinity)
         : null;
@@ -200,6 +290,7 @@ async function pooled<T, R>(items: T[], limit: number, task: (item: T) => Promis
       try {
         results[index] = await task(items[index]);
       } catch (error) {
+        unstable_rethrow(error);
         console.error("[stoop] an area's data failed to load:", (error as Error).message);
       }
     }
@@ -215,6 +306,7 @@ async function grade(input: SuggestInput, candidates: Candidate[]): Promise<Area
   const [crimes, places] = await Promise.all([
     pooled(candidates, 4, (c) => areaCrime(areaGeo(input.city, c.area), areaRadiusM(c.area))),
     areaPlaces(candidates.map((c) => ({ lat: c.area.lat, lng: c.area.lng }))).catch((error) => {
+      unstable_rethrow(error);
       console.error("[stoop] nearby places failed to load:", (error as Error).message);
       return null;
     }),
@@ -230,7 +322,8 @@ async function grade(input: SuggestInput, candidates: Candidate[]): Promise<Area
     maxMinutes: input.maxMinutes,
     rentMin: null,
     rentMax: input.rentMax,
-    bedrooms: 1,
+    bedrooms: input.bedrooms,
+    stayMonths: input.stayMonths,
     priorities: input.priorities,
     alerts: false,
   };
@@ -262,7 +355,15 @@ async function grade(input: SuggestInput, candidates: Candidate[]): Promise<Area
       name: candidate.area.name ?? `ZIP code ${candidate.area.zip}`,
       lat: candidate.area.lat,
       lng: candidate.area.lng,
-      rent: candidate.area.rent,
+      rent: candidate.rent,
+      rentBasis: candidate.listings?.length ? "listings" : "typical",
+      listings: candidate.listings
+        ? {
+            count: candidate.listings.length,
+            from: candidate.listings[0]?.rent ?? 0,
+            sample: candidate.listings.slice(0, LISTINGS_SHOWN),
+          }
+        : null,
       commuteMinutes: candidate.commuteMinutes,
       commuteMode: candidate.commuteMode,
       overBudget: candidate.overBudget,
@@ -274,16 +375,24 @@ async function grade(input: SuggestInput, candidates: Candidate[]): Promise<Area
 }
 
 export async function suggestAreas(input: SuggestInput): Promise<Suggestions> {
-  const { candidates, total, fitting, relaxed } = shortlist(input);
+  const { found, problem } = await matchingListings(input);
+  const { candidates, total, fitting, relaxed } = shortlist(input, byZip(found));
   const areas = await grade(input, candidates);
   // Sorted by commute or rent, the shortlist is already in order.
   if (!input.sort || input.sort === "match") areas.sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
-  return { areas: areas.slice(0, SHOWN), total, fitting, relaxed };
+  return {
+    areas: areas.slice(0, SHOWN),
+    total,
+    fitting,
+    relaxed,
+    listingSource: found ? { ...found.source, truncated: found.truncated } : null,
+    listingProblem: problem,
+  };
 }
 
 /** Grade specific ZIP codes against the same criteria, for comparing two suggestions side by side. */
 export async function gradeAreas(input: SuggestInput, zips: string[]): Promise<AreaSuggestion[]> {
-  const all = allCandidates(input);
+  const all = allCandidates(input, byZip((await matchingListings(input)).found));
   const chosen = zips
     .map((zip) => all.find((candidate) => candidate.area.zip === zip))
     .filter((candidate): candidate is Candidate => candidate !== undefined);
@@ -356,24 +465,4 @@ export async function areaOutlines(zips: string[]): Promise<AreaOutlines | null>
   } catch {
     return null;
   }
-}
-
-/** Links to current rental listings in a ZIP code on outside sites. Stoop does not hold listings itself. */
-export function listingLinks(city: CityId, zip: string, rentMax: number | null): { label: string; url: string }[] {
-  const craigslist = {
-    nyc: "newyork",
-    sf: "sfbay",
-    chicago: "chicago",
-    boston: "boston",
-    philly: "philadelphia",
-    pittsburgh: "pittsburgh",
-  }[city];
-  const price = rentMax ? `&max_price=${rentMax}` : "";
-  return [
-    { label: "Zillow", url: `https://www.zillow.com/homes/for_rent/${zip}_rb/` },
-    {
-      label: "Craigslist",
-      url: `https://${craigslist}.craigslist.org/search/apa?postal=${zip}&search_distance=1${price}`,
-    },
-  ];
 }

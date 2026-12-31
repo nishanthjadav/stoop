@@ -7,7 +7,7 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { createLoginToken, currentUser, deliverLink, normaliseEmail, signOut } from "@/lib/auth";
 import { isCityId } from "@/lib/cities/meta";
-import { DEFAULT_CITY, FACINGS, MAX_MINUTES_OPTIONS, MAX_PRIORITIES, TOPIC_IDS, travelModesIn } from "@/lib/constants";
+import { DEFAULT_CITY, FACINGS, MAX_MINUTES_OPTIONS, MAX_PRIORITIES, STAY_OPTIONS, TOPIC_IDS, travelModesIn } from "@/lib/constants";
 import { siteOrigin } from "@/lib/origin";
 import { getProfile, isSaved, listSaved, removeSaved, saveAddress, saveProfile } from "@/lib/profile";
 import { geocodePoint } from "@/lib/sources/geocode";
@@ -105,6 +105,7 @@ export async function saveProfileAction(_previous: ProfileState, form: FormData)
     rentMin,
     rentMax,
     bedrooms: wholeNumber(form, "bedrooms", 0, 3) ?? 1,
+    stayMonths: STAY_OPTIONS.find((option) => option.months === Number(form.get("stayMonths")))?.months ?? 12,
     priorities,
     alerts: form.get("alerts") === "on",
   });
