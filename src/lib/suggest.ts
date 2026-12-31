@@ -21,12 +21,14 @@ import { cacheLife } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { ADAPTERS } from "./cities";
 import { CITIES } from "./cities/meta";
-import { fastestEstimate, reachKm } from "./commute";
+import { TRANSITOUS, fastestEstimate, freeRoutingEnabled, reachKm } from "./commute";
 import type { AreaSort } from "./criteria";
 import { isShortStay } from "./constants";
 import { searchListings, listingsEnabled } from "./listings";
 import type { AreaListings, Listing, ListingsFound } from "./listings/types";
+import { rentForSize } from "./rent-by-size";
 import { curve, overallScore } from "./scoring";
+import { travelTimesFrom } from "./sources/routing";
 import { geocodePoint } from "./sources/geocode";
 import { getJson } from "./sources/http";
 import { summariseAround, type PlaceSummary } from "./sources/overpass";
@@ -67,8 +69,11 @@ export interface AreaSuggestion {
   lat: number;
   lng: number;
   rent: number;
-  /** Where `rent` comes from: listings on the market now, or Zillow's typical figure for all sizes. */
-  rentBasis: "listings" | "typical";
+  /**
+   * Where `rent` comes from: listings on the market now, an estimate for the wanted size
+   * (see rent-by-size.ts), or Zillow's typical figure for all sizes.
+   */
+  rentBasis: "listings" | "estimate" | "typical";
   /** Matching homes on the market. Null when no listings service is connected or it was not asked. */
   listings: AreaListings | null;
   commuteMinutes: number | null;
@@ -96,12 +101,17 @@ export interface Suggestions {
   listingsTruncated: boolean;
   /** Connected services that could not answer, each as a sentence to show. */
   listingProblems: string[];
+  /** True when commute times are real routes and timetables, not estimates from distance. */
+  commuteRouted: boolean;
 }
 
 interface Candidate {
   area: ZipArea;
-  /** The rent the area is judged on: the middle matching listing, or the typical rent. */
+  /** The rent the area is judged on: the middle matching listing, or an estimate for the wanted size. */
   rent: number;
+  rentBasis: AreaSuggestion["rentBasis"];
+  /** True when the commute time is a real route or timetable, not an estimate from distance. */
+  commuteRouted: boolean;
   /** Matching listings, cheapest first. Null when listings were not searched. */
   listings: Listing[] | null;
   commuteMinutes: number | null;
@@ -180,20 +190,74 @@ function byZip(found: ListingsFound | null): Map<string, Listing[]> | null {
   return groups;
 }
 
+type RoutedTimes = Record<string, { minutes: number; mode: TravelMode }>;
+
+/**
+ * Real travel times from every ZIP code in the city to the office, arriving by 9am on a
+ * working day, by the fastest of the ways asked for. Two requests per way of travelling.
+ * Kept for a day. Driving is left out: free routing ignores traffic.
+ */
+async function routedTimesFor(city: CityId, lat: number, lng: number, modes: TravelMode[]): Promise<RoutedTimes> {
+  "use cache";
+  cacheLife("days");
+  const areas = zipAreas(city);
+  const points = areas.map((area) => ({ lat: area.lat, lng: area.lng }));
+  const best: RoutedTimes = {};
+  for (const mode of modes) {
+    if (mode === "car") continue;
+    const minutes = await travelTimesFrom(city, { lat, lng }, points, mode, new Date(), "to");
+    minutes.forEach((value, index) => {
+      const zip = areas[index].zip;
+      if (value !== null && (!best[zip] || value < best[zip].minutes)) best[zip] = { minutes: value, mode };
+    });
+  }
+  return best;
+}
+
+/** Routed times when the routing service is switched on and answers; otherwise null. */
+async function routedTimes(input: SuggestInput): Promise<RoutedTimes | null> {
+  if (!input.office || !freeRoutingEnabled()) return null;
+  try {
+    const times = await routedTimesFor(
+      input.city,
+      Math.round(input.office.lat * 1e4) / 1e4,
+      Math.round(input.office.lng * 1e4) / 1e4,
+      input.modes,
+    );
+    return Object.keys(times).length ? times : null;
+  } catch (error) {
+    unstable_rethrow(error);
+    console.error("[stoop] routed commute times failed to load:", (error as Error).message);
+    return null;
+  }
+}
+
 /** Every ZIP code in the city, scored on the two things known without asking anyone: rent and distance. */
-function allCandidates(input: SuggestInput, listings: Map<string, Listing[]> | null = null): Candidate[] {
+function allCandidates(
+  input: SuggestInput,
+  listings: Map<string, Listing[]> | null = null,
+  routed: RoutedTimes | null = null,
+): Candidate[] {
   const reference = input.rentMax ?? cityRent(input.city) ?? 3000;
   const weight = (id: TopicId) => (input.priorities.includes(id) ? 2 : 1);
   return zipAreas(input.city).map((area) => {
     const distanceKm = input.office
       ? distanceM(area.lat, area.lng, input.office.lat, input.office.lng) / 1000
       : null;
-    const quickest = distanceKm === null ? null : fastestEstimate(distanceKm, input.modes);
+    const estimated = distanceKm === null ? null : fastestEstimate(distanceKm, input.modes);
+    // A real route beats the estimate, unless driving was asked for and is estimated quicker.
+    const real = routed?.[area.zip] ?? null;
+    const drive = input.modes.includes("car") && distanceKm !== null ? fastestEstimate(distanceKm, ["car"]) : null;
+    const quickest = real ? (drive && drive.minutes < real.minutes ? drive : real) : estimated;
+    const commuteRouted = real !== null && quickest === real;
     const commuteMinutes = quickest?.minutes ?? null;
     const commuteMode = quickest?.mode ?? null;
     const matches = listings ? (listings.get(area.zip) ?? []) : null;
     // With matching homes on the market, the area is judged on their middle asking rent.
-    const rent = matches?.length ? matches[Math.floor((matches.length - 1) / 2)].rent : area.rent;
+    // Otherwise on an estimate for the wanted size, or failing that the all-sizes figure.
+    const sized = rentForSize(input.city, area.zip, area.rent, input.bedrooms);
+    const rent = matches?.length ? matches[Math.floor((matches.length - 1) / 2)].rent : (sized?.rent ?? area.rent);
+    const rentBasis: Candidate["rentBasis"] = matches?.length ? "listings" : sized ? "estimate" : "typical";
     const overBudget = input.rentMax && rent > input.rentMax ? rent - input.rentMax : 0;
     const overCommute = commuteMinutes !== null && commuteMinutes > input.maxMinutes ? commuteMinutes - input.maxMinutes : 0;
     let total = rentFit(rent, reference) * weight("rent");
@@ -203,15 +267,28 @@ function allCandidates(input: SuggestInput, listings: Map<string, Listing[]> | n
       weights += weight("commute");
     }
     const prelim = total / weights - overrunPenalty(overBudget, input.rentMax, overCommute);
-    return { area, rent, listings: matches, commuteMinutes, commuteMode, distanceKm, overBudget, overCommute, prelim };
+    return {
+      area,
+      rent,
+      rentBasis,
+      listings: matches,
+      commuteMinutes,
+      commuteMode,
+      commuteRouted,
+      distanceKm,
+      overBudget,
+      overCommute,
+      prelim,
+    };
   });
 }
 
 function shortlist(
   input: SuggestInput,
   listings: Map<string, Listing[]> | null,
+  routed: RoutedTimes | null,
 ): { candidates: Candidate[]; total: number; fitting: number; relaxed: boolean } {
-  const all = allCandidates(input, listings);
+  const all = allCandidates(input, listings, routed);
   const fits = all.filter((c) => c.overBudget === 0 && c.overCommute === 0);
   const nearMisses = all.filter(
     (c) => c.overCommute <= MAX_OVER_MINUTES && c.overBudget <= (input.rentMax ?? Infinity) * MAX_OVER_BUDGET,
@@ -330,8 +407,9 @@ async function grade(input: SuggestInput, candidates: Candidate[]): Promise<Area
         : {
             minutes: candidate.commuteMinutes,
             mode: candidate.commuteMode ?? input.modes[0],
-            routed: false,
+            routed: candidate.commuteRouted,
             summary: null,
+            source: candidate.commuteRouted ? TRANSITOUS : undefined,
             distanceKm: Math.round((candidate.distanceKm ?? 0) * 10) / 10,
           };
     // No reports at all across an area this size means the sample point missed the data
@@ -339,7 +417,19 @@ async function grade(input: SuggestInput, candidates: Candidate[]): Promise<Area
     const crime = crimes[index]?.nearby === 0 ? null : crimes[index];
     const topics: Topic[] = [
       commuteTopic(trip, profile),
-      rentTopic(rentSeriesFor(input.city, candidate.area.zip), geo, profile, noUnit),
+      rentTopic(rentSeriesFor(input.city, candidate.area.zip), geo, profile, noUnit, {
+        sized:
+          candidate.rentBasis === "typical"
+            ? null
+            : {
+                rent: candidate.rent,
+                label: candidate.rentBasis === "listings" ? "Middle matching listing" : "Estimated rent for this size",
+                note:
+                  candidate.rentBasis === "listings"
+                    ? "The middle asking rent among listings that match the search."
+                    : "Zillow's typical rent for all sizes, scaled by how this size compares in census data.",
+              },
+      }),
       crime ? safetyTopic(crime, geo) : failed("safety"),
       neighborhoodTopic(geo, places ? places[index] : null, null),
     ];
@@ -349,7 +439,7 @@ async function grade(input: SuggestInput, candidates: Candidate[]): Promise<Area
       lat: candidate.area.lat,
       lng: candidate.area.lng,
       rent: candidate.rent,
-      rentBasis: candidate.listings?.length ? "listings" : "typical",
+      rentBasis: candidate.rentBasis,
       listings: candidate.listings
         ? {
             count: candidate.listings.length,
@@ -368,8 +458,8 @@ async function grade(input: SuggestInput, candidates: Candidate[]): Promise<Area
 }
 
 export async function suggestAreas(input: SuggestInput): Promise<Suggestions> {
-  const found = await matchingListings(input);
-  const { candidates, total, fitting, relaxed } = shortlist(input, byZip(found));
+  const [found, routed] = await Promise.all([matchingListings(input), routedTimes(input)]);
+  const { candidates, total, fitting, relaxed } = shortlist(input, byZip(found), routed);
   const areas = await grade(input, candidates);
   // Sorted by commute or rent, the shortlist is already in order.
   if (!input.sort || input.sort === "match") areas.sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
@@ -381,12 +471,14 @@ export async function suggestAreas(input: SuggestInput): Promise<Suggestions> {
     listingSources: found?.sources ?? [],
     listingsTruncated: found?.truncated ?? false,
     listingProblems: found?.problems ?? [],
+    commuteRouted: routed !== null,
   };
 }
 
 /** Grade specific ZIP codes against the same criteria, for comparing two suggestions side by side. */
 export async function gradeAreas(input: SuggestInput, zips: string[]): Promise<AreaSuggestion[]> {
-  const all = allCandidates(input, byZip(await matchingListings(input)));
+  const [found, routed] = await Promise.all([matchingListings(input), routedTimes(input)]);
+  const all = allCandidates(input, byZip(found), routed);
   const chosen = zips
     .map((zip) => all.find((candidate) => candidate.area.zip === zip))
     .filter((candidate): candidate is Candidate => candidate !== undefined);

@@ -85,7 +85,7 @@ export default function AreaList({
           const over: string[] = [];
           if (area.overBudget > 0)
             over.push(
-              `Typical rent is $${area.overBudget.toLocaleString("en-US")} above your limit`,
+              `${area.rentBasis === "listings" ? "The middle listing" : area.rentBasis === "estimate" ? "Estimated rent" : "Typical rent"} is $${area.overBudget.toLocaleString("en-US")} above your limit`,
             );
           if (area.overCommute > 0)
             over.push(
@@ -129,7 +129,10 @@ export default function AreaList({
                         </span>
                       ) : (
                         <span>
-                          ${area.rent.toLocaleString("en-US")} typical rent
+                          ${area.rent.toLocaleString("en-US")}{" "}
+                          {area.rentBasis === "estimate"
+                            ? "est. rent"
+                            : "typical rent"}
                         </span>
                       )}
                       {over.length > 0 && <span>near miss</span>}
@@ -191,7 +194,9 @@ export default function AreaList({
                         <li key={home.id}>
                           {/* Each listing opens Stoop's own report for that address, with its asking rent filled in. */}
                           <Link
-                            href={reportHref(criteria.city, home.lookup, { askingRent: home.rent })}
+                            href={reportHref(criteria.city, home.lookup, {
+                              askingRent: home.rent,
+                            })}
                           >
                             <span className={styles.homeRent}>
                               ${home.rent.toLocaleString("en-US")}

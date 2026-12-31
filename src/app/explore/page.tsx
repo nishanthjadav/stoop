@@ -165,7 +165,7 @@ async function ExploreLoader({
           <p className={ui.notice}>
             {suggestions.listingProblems.join(" ")}{" "}
             {suggestions.listingSources.length === 0 &&
-              "Areas are judged on typical rent instead."}
+              "Areas are judged on estimated rent instead."}
           </p>
         )}
         {isShortStay(criteria.stayMonths) && (
@@ -173,17 +173,18 @@ async function ExploreLoader({
             For a stay of {stayLabel(criteria.stayMonths).toLowerCase()}, most
             standard listings will not fit: they expect a year. Open an area for
             sublet and short-stay sites first. Short stays usually cost more
-            than the typical rent shown.
+            than the rent shown.
           </p>
         )}
         {suggestions?.relaxed &&
           criteria.rentMax &&
           suggestions.listingSources.length === 0 && (
             <p className={ui.notice}>
-              No area&apos;s typical rent is within $
-              {criteria.rentMax.toLocaleString("en-US")} a month, but that
-              figure covers every home size. Studios and one-bedrooms often list
-              for less, so the closest areas are shown.
+              No area&apos;s estimated rent for a{" "}
+              {BEDROOM_LABELS[criteria.bedrooms].toLowerCase()} is within $
+              {criteria.rentMax.toLocaleString("en-US")} a month, so the closest
+              areas are shown. Individual homes list below the estimate, so the
+              listing sites are still worth a look.
             </p>
           )}
         {suggestions?.relaxed &&
@@ -228,17 +229,34 @@ async function ExploreLoader({
               {suggestions.listingsTruncated
                 ? "; there were more than could be fetched, so counts are a minimum"
                 : ""}
-              . An area with none is judged on Zillow&apos;s typical rent across
-              all home sizes.
+              . An area with none is judged on an estimate for that size, from
+              Zillow and census data.
             </>
           ) : (
             <>
-              Rent is Zillow&apos;s typical asking rent across all home sizes in
-              the ZIP code, so studios and older homes often list for less:
-              check the listing sites before ruling an area out.
+              Rent is an estimate for a{" "}
+              {BEDROOM_LABELS[criteria.bedrooms].toLowerCase()}: Zillow&apos;s
+              typical asking rent for the ZIP code, scaled by how that size
+              compares with all sizes there in census data. Individual homes
+              list above and below it.
             </>
           )}{" "}
-          The commute is estimated from distance.{" "}
+          {suggestions?.commuteRouted ? (
+            <>
+              Commute times are real routes and timetables for a weekday
+              morning, from{" "}
+              <a
+                href="https://transitous.org/sources/"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Transitous
+              </a>
+              .
+            </>
+          ) : (
+            "The commute is estimated from distance."
+          )}{" "}
           {profile.priorities.length > 0 ? (
             <>
               Weighted toward{" "}
