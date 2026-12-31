@@ -110,3 +110,57 @@ export async function rentcastSearch(
   }
   return { listings, truncated, source: SOURCE };
 }
+
+// ---------------------------------------------------------------------------------------
+// Market statistics: what homes of each size are listed for in one ZIP code.
+// https://developers.rentcast.io/reference/market-statistics
+
+const MARKET_ENDPOINT = process.env.RENTCAST_MARKET_URL || "https://api.rentcast.io/v1/markets";
+
+export interface MarketRents {
+  zip: string;
+  /** The day RentCast last worked the figures out, as YYYY-MM-DD. */
+  updated: string | null;
+  /** Median asking rent and the number of listings behind it, per bedroom count (0 is a studio). */
+  byBedroom: { bedrooms: number; median: number; listings: number }[];
+  source: { name: string; url: string };
+}
+
+interface RawMarket {
+  rentalData?: {
+    lastUpdatedDate?: string | null;
+    dataByBedrooms?: { bedrooms?: number | null; medianRent?: number | null; totalListings?: number | null }[];
+  };
+}
+
+/** RentCast's answer for one ZIP code as Stoop's shape. A ZIP code with no figures has an empty list. */
+export function toMarketRents(zip: string, raw: RawMarket): MarketRents {
+  const rows = raw.rentalData?.dataByBedrooms ?? [];
+  return {
+    zip,
+    updated: raw.rentalData?.lastUpdatedDate ? raw.rentalData.lastUpdatedDate.slice(0, 10) : null,
+    byBedroom: rows
+      .filter(
+        (row): row is { bedrooms: number; medianRent: number; totalListings?: number | null } =>
+          typeof row.bedrooms === "number" && typeof row.medianRent === "number" && row.medianRent > 0,
+      )
+      .map((row) => ({ bedrooms: row.bedrooms, median: Math.round(row.medianRent), listings: row.totalListings ?? 0 }))
+      .sort((a, b) => a.bedrooms - b.bedrooms),
+    source: SOURCE,
+  };
+}
+
+/** Median asking rents by bedroom count for a ZIP code. One request. */
+export async function rentcastMarket(zip: string, beforeRequest: () => Promise<void>): Promise<MarketRents> {
+  const key = process.env.RENTCAST_API_KEY;
+  if (!key) throw new ListingsError("RENTCAST_API_KEY is not set");
+  await beforeRequest();
+  const query = new URLSearchParams({ zipCode: zip, dataType: "Rental", historyRange: "1" });
+  const response = await fetch(`${MARKET_ENDPOINT}?${query}`, {
+    headers: { "X-Api-Key": key, Accept: "application/json" },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (response.status === 404) return toMarketRents(zip, {});
+  if (!response.ok) throw new ListingsError(`RentCast returned ${response.status} for market figures`);
+  return toMarketRents(zip, (await response.json()) as RawMarket);
+}

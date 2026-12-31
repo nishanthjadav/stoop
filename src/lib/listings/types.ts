@@ -37,6 +37,16 @@ export interface ListingResult {
   source: { name: string; url: string };
 }
 
+/** Matching listings from every connected service together. */
+export interface ListingsFound {
+  listings: Listing[];
+  truncated: boolean;
+  /** The services that answered. */
+  sources: { name: string; url: string }[];
+  /** Services that could not answer, each as a sentence to show. */
+  problems: string[];
+}
+
 /** The listings that match a search in one area. */
 export interface AreaListings {
   count: number;

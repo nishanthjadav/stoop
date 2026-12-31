@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { listingLinks } from "@/lib/listings/links";
-import { rentcastQuery, toListing } from "@/lib/listings/rentcast";
+import { rentcastQuery, toListing, toMarketRents } from "@/lib/listings/rentcast";
 
 test("a RentCast search asks for active listings in a circle, filtered by rent and bedrooms", () => {
   const query = new URLSearchParams(
@@ -143,4 +143,24 @@ test("short-stay sites that do not cover a city are left out, and a studio uses 
   expect(urlOf(groups, "Zumper short-term")).toBe(
     "https://www.zumper.com/apartments-for-rent/pittsburgh-pa/15213/studios/under-2000/short-term",
   );
+});
+
+test("RentCast's market figures become median rents by bedroom count", () => {
+  // Shape from https://developers.rentcast.io/reference/market-statistics
+  const market = toMarketRents("29611", {
+    rentalData: {
+      lastUpdatedDate: "2025-08-26T00:00:00.000Z",
+      dataByBedrooms: [
+        { bedrooms: 2, medianRent: 1350, totalListings: 30 },
+        { bedrooms: 1, medianRent: 945, totalListings: 14 },
+        { bedrooms: 3, medianRent: null, totalListings: 0 },
+      ],
+    },
+  });
+  expect(market.updated).toBe("2025-08-26");
+  expect(market.byBedroom).toEqual([
+    { bedrooms: 1, median: 945, listings: 14 },
+    { bedrooms: 2, median: 1350, listings: 30 },
+  ]);
+  expect(toMarketRents("00000", {}).byBedroom).toEqual([]);
 });

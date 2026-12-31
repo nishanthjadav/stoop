@@ -25,8 +25,7 @@ import { fastestEstimate, reachKm } from "./commute";
 import type { AreaSort } from "./criteria";
 import { isShortStay } from "./constants";
 import { searchListings, listingsEnabled } from "./listings";
-import { ListingsError } from "./listings/rentcast";
-import type { AreaListings, Listing, ListingResult } from "./listings/types";
+import type { AreaListings, Listing, ListingsFound } from "./listings/types";
 import { curve, overallScore } from "./scoring";
 import { geocodePoint } from "./sources/geocode";
 import { getJson } from "./sources/http";
@@ -91,10 +90,12 @@ export interface Suggestions {
   fitting: number;
   /** True when hard limits were asked for but nothing fitted, so near misses are shown instead. */
   relaxed: boolean;
-  /** Where listings came from, when a listings service answered. */
-  listingSource: { name: string; url: string; truncated: boolean } | null;
-  /** Why listings are missing although a listings service is connected, in plain words. */
-  listingProblem: string | null;
+  /** The listings services that answered. Empty when none is connected or none answered. */
+  listingSources: { name: string; url: string }[];
+  /** True when a service had more matches than were fetched, so counts are a minimum. */
+  listingsTruncated: boolean;
+  /** Connected services that could not answer, each as a sentence to show. */
+  listingProblems: string[];
 }
 
 interface Candidate {
@@ -140,10 +141,8 @@ const KM_PER_MILE = 1.609344;
  * when the stay is short (these are standard leases), or when the service fails: Explore
  * then falls back to typical rents.
  */
-async function matchingListings(
-  input: SuggestInput,
-): Promise<{ found: ListingResult | null; problem: string | null }> {
-  if (!listingsEnabled() || isShortStay(input.stayMonths)) return { found: null, problem: null };
+async function matchingListings(input: SuggestInput): Promise<ListingsFound | null> {
+  if (!listingsEnabled() || isShortStay(input.stayMonths)) return null;
   const bounds = CITIES[input.city].bounds;
   const centre = input.office ?? CITIES[input.city].center;
   // ZIP codes are judged at their middle point, so look a little past the commute limit.
@@ -151,7 +150,7 @@ async function matchingListings(
     ? reachKm(input.maxMinutes, input.modes) + 2.5
     : distanceM(bounds.south, bounds.west, bounds.north, bounds.east) / 2000;
   try {
-    const found = await searchListings({
+    return await searchListings({
       // Rounded so that nearby searches share one cached answer.
       lat: Math.round(centre.lat * 1000) / 1000,
       lng: Math.round(centre.lng * 1000) / 1000,
@@ -159,23 +158,17 @@ async function matchingListings(
       rentMax: input.rentMax,
       bedrooms: input.bedrooms,
     });
-    return { found, problem: null };
   } catch (error) {
     // A render that Next.js abandons part-way is not a failed lookup: let it stop.
     unstable_rethrow(error);
     console.error("[stoop] listings failed to load:", (error as Error).message);
-    return {
-      found: null,
-      problem:
-        error instanceof ListingsError && /allowance/.test(error.message)
-          ? "This month's listing lookups are used up, so areas are judged on typical rent until next month."
-          : "Listings could not be loaded just now, so areas are judged on typical rent.",
-    };
+    return { listings: [], truncated: false, sources: [], problems: ["Listings could not be loaded just now."] };
   }
 }
 
-function byZip(found: ListingResult | null): Map<string, Listing[]> | null {
-  if (!found) return null;
+function byZip(found: ListingsFound | null): Map<string, Listing[]> | null {
+  // With no service answering, areas fall back to typical rents.
+  if (!found || found.sources.length === 0) return null;
   const groups = new Map<string, Listing[]>();
   for (const listing of found.listings) {
     if (!listing.zip) continue;
@@ -375,7 +368,7 @@ async function grade(input: SuggestInput, candidates: Candidate[]): Promise<Area
 }
 
 export async function suggestAreas(input: SuggestInput): Promise<Suggestions> {
-  const { found, problem } = await matchingListings(input);
+  const found = await matchingListings(input);
   const { candidates, total, fitting, relaxed } = shortlist(input, byZip(found));
   const areas = await grade(input, candidates);
   // Sorted by commute or rent, the shortlist is already in order.
@@ -385,14 +378,15 @@ export async function suggestAreas(input: SuggestInput): Promise<Suggestions> {
     total,
     fitting,
     relaxed,
-    listingSource: found ? { ...found.source, truncated: found.truncated } : null,
-    listingProblem: problem,
+    listingSources: found?.sources ?? [],
+    listingsTruncated: found?.truncated ?? false,
+    listingProblems: found?.problems ?? [],
   };
 }
 
 /** Grade specific ZIP codes against the same criteria, for comparing two suggestions side by side. */
 export async function gradeAreas(input: SuggestInput, zips: string[]): Promise<AreaSuggestion[]> {
-  const all = allCandidates(input, byZip((await matchingListings(input)).found));
+  const all = allCandidates(input, byZip(await matchingListings(input)));
   const chosen = zips
     .map((zip) => all.find((candidate) => candidate.area.zip === zip))
     .filter((candidate): candidate is Candidate => candidate !== undefined);

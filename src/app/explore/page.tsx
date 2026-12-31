@@ -161,8 +161,12 @@ async function ExploreLoader({
 
         {controls}
 
-        {suggestions?.listingProblem && (
-          <p className={ui.notice}>{suggestions.listingProblem}</p>
+        {suggestions && suggestions.listingProblems.length > 0 && (
+          <p className={ui.notice}>
+            {suggestions.listingProblems.join(" ")}{" "}
+            {suggestions.listingSources.length === 0 &&
+              "Areas are judged on typical rent instead."}
+          </p>
         )}
         {isShortStay(criteria.stayMonths) && (
           <p className={ui.notice}>
@@ -174,7 +178,7 @@ async function ExploreLoader({
         )}
         {suggestions?.relaxed &&
           criteria.rentMax &&
-          !suggestions.listingSource && (
+          suggestions.listingSources.length === 0 && (
             <p className={ui.notice}>
               No area&apos;s typical rent is within $
               {criteria.rentMax.toLocaleString("en-US")} a month, but that
@@ -184,7 +188,7 @@ async function ExploreLoader({
           )}
         {suggestions?.relaxed &&
           criteria.rentMax &&
-          suggestions.listingSource && (
+          suggestions.listingSources.length > 0 && (
             <p className={ui.notice}>
               No {BEDROOM_LABELS[criteria.bedrooms].toLowerCase()} is listed
               within ${criteria.rentMax.toLocaleString("en-US")} a month inside
@@ -209,18 +213,19 @@ async function ExploreLoader({
           criteria={criteria}
         />
         <p className={ui.small}>
-          {suggestions?.listingSource ? (
+          {suggestions && suggestions.listingSources.length > 0 ? (
             <>
               Listings are from{" "}
-              <a
-                href={suggestions.listingSource.url}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {suggestions.listingSource.name}
-              </a>
+              {suggestions.listingSources.map((source, index) => (
+                <span key={source.name}>
+                  {index > 0 && " and "}
+                  <a href={source.url} target="_blank" rel="noreferrer">
+                    {source.name}
+                  </a>
+                </span>
+              ))}
               , checked once a day
-              {suggestions.listingSource.truncated
+              {suggestions.listingsTruncated
                 ? "; there were more than could be fetched, so counts are a minimum"
                 : ""}
               . An area with none is judged on Zillow&apos;s typical rent across
