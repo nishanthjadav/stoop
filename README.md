@@ -3,7 +3,7 @@
 Type a street address and get one score out of 100, a letter grade for each of eight topics, and the public records behind them. Covers New York, San Francisco, Boston, Chicago, Philadelphia, and Pittsburgh.
 
 - **Report:** commute, rent, safety, neighborhood, sunlight, noise, the building's record, and nearby construction for one address.
-- **Explore:** give it an office, a longest commute, and a rent limit, and it ranks the ZIP-code areas that fit.
+- **Explore:** give it an office, a longest commute, a rent limit, bedrooms, and how long you are staying, and it ranks the ZIP-code areas that fit, with links to listing sites filtered to match.
 - **Compare:** two addresses, or two areas, side by side.
 
 ## Run it
@@ -28,6 +28,8 @@ Copy `.env.example` to `.env.local`. Everything is optional.
 | Setting | What it switches on |
 |---|---|
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Sign in with Google. Create a "Web application" OAuth client in Google Cloud Console with the redirect URI `http://localhost:3000/sign-in/google/callback` |
+| `RENTCAST_API_KEY` | Real listings in Explore, from [RentCast](https://www.rentcast.io/api). An area with a matching listing fits your budget whatever its typical rent |
+| `RENTCAST_MONTHLY_LIMIT` | The most listing requests to make in a month (default 50, the free plan's allowance). RentCast bills for requests past a plan's allowance instead of refusing them, so Stoop stops itself |
 | `GOOGLE_MAPS_SERVER_KEY` | Real travel times and restaurant ratings |
 | `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY` | The street photo and the 3D view from the window |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Sign-in links sent by email |
@@ -35,7 +37,7 @@ Copy `.env.example` to `.env.local`. Everything is optional.
 | `APP_URL` | The site's public address, for sign-in links |
 | `SOCRATA_APP_TOKEN` | A higher rate limit on three of the city data portals |
 
-None of the Google features has been run against a live key yet.
+None of the Google features, nor the RentCast request, has been run against a live key yet. RentCast was tested against a stand-in server that returns its documented format.
 
 ## Deploying to Vercel
 
@@ -60,6 +62,8 @@ npm run test:live   # every city adapter against the real public APIs
 
 ## Limits worth knowing
 
+- Without a RentCast key, Explore judges rent on Zillow's typical figure for all home sizes, so a studio can fit where the area appears not to.
+- RentCast has standard leases only. For a short stay, Explore points to sublet and short-stay sites instead; no data source Stoop can use carries lease length.
 - Noise is graded only in New York and San Francisco; the other cities publish too little to judge one block.
 - Without a Google key the commute is an estimate from straight-line distance.
 - Sunlight ignores trees, and some building heights are missing.
