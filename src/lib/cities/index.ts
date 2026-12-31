@@ -1,0 +1,23 @@
+import type { CityAdapter, CityId } from "../types";
+import { boston } from "./boston";
+import { chicago } from "./chicago";
+import { nyc } from "./nyc";
+import { sf } from "./sf";
+
+/**
+ * Chicago logs under 1,000 noise complaints a year across the whole city, and Boston stopped
+ * publishing its noise category in June 2026. Neither says anything reliable about one block
+ * (no complaints nearby does not mean quiet), so noise is left ungraded in both rather than
+ * shown as a misleading grade. The adapters still contain the queries if the data improves.
+ */
+function withoutNoise(adapter: CityAdapter): CityAdapter {
+  return { ...adapter, noise: async () => null };
+}
+
+/** To add a city: write an adapter, add it here, and add its entry to meta.ts and scripts/fetch-rent.mjs. */
+export const ADAPTERS: Record<CityId, CityAdapter> = {
+  nyc,
+  sf,
+  chicago: withoutNoise(chicago),
+  boston: withoutNoise(boston),
+};

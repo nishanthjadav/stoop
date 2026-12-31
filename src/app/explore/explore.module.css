@@ -1,0 +1,256 @@
+.heading {
+  font-weight: 500;
+  font-size: 34px;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+/* The criteria, collapsed to one line once there are results. */
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  font-size: 15px;
+}
+
+.summaryText {
+  color: var(--muted);
+}
+
+.textButton {
+  background: none;
+  border: 0;
+  padding: 0;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.textButton[aria-pressed="true"] {
+  text-decoration: none;
+  font-weight: 700;
+}
+
+.nearMisses {
+  margin-left: auto;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.nearMisses input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+}
+
+.area {
+  padding: 14px 0 6px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.areaHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.rank {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.areaName {
+  flex: 1;
+  min-width: 0;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.zip {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--muted);
+  letter-spacing: 0;
+}
+
+.areaScore {
+  flex: none;
+  font-family: var(--font-mono);
+  font-weight: 500;
+  font-size: 28px;
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+
+/* One line of facts, separated by middle dots. */
+.facts {
+  padding-left: 38px;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.facts > span:not(:last-child)::after {
+  content: "·";
+  margin: 0 8px;
+  color: var(--border);
+}
+
+.letter {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.low {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.over {
+  color: var(--warn);
+  font-weight: 500;
+}
+
+.actions {
+  padding-left: 38px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 18px;
+  font-size: 14px;
+}
+
+.actions a {
+  color: var(--muted);
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.actions a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.actions .textButton {
+  font-size: 14px;
+  min-height: 36px;
+  text-decoration: none;
+}
+
+.actions .textButton:hover {
+  text-decoration: underline;
+}
+
+/* Appears once an area is picked, and stays in view while the list scrolls. */
+.compareBar {
+  position: sticky;
+  bottom: 16px;
+  z-index: 2;
+  padding: 10px 12px 10px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  font-size: 15px;
+  box-shadow: 0 6px 24px rgba(23, 25, 28, 0.1);
+}
+
+.compareBar > span {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.legend {
+  position: absolute;
+  left: 16px;
+  bottom: 36px;
+  max-width: calc(100% - 32px);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.legend span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.legend i {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  display: block;
+  font-style: normal;
+}
+
+.keyArea {
+  border-radius: 50%;
+  background: var(--ink);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+.keyOffice {
+  border-radius: 4px;
+  border: 2.5px solid var(--ink);
+  background: #fff;
+}
+
+.keyReach {
+  border-radius: 50%;
+  border: 1.5px dashed var(--muted);
+}

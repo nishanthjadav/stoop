@@ -1,0 +1,525 @@
+// Builds each graded topic of a report from the raw data. Pure functions with no I/O.
+// Every number shown to the reader is worked out here, alongside the score it leads to.
+
+import { CITIES, cityDensity } from "./cities/meta";
+import { curve, gradeFor, ratioScore } from "./scoring";
+import { FACING_LABEL } from "./sun";
+import type {
+  BuildingFacts,
+  CommuteResult,
+  ConstructionStats,
+  CrimeStats,
+  Geo,
+  NearbyPlaces,
+  NoiseStats,
+  Profile,
+  RentSeries,
+  Source,
+  SunHours,
+  Topic,
+  TopicId,
+  UnitSettings,
+} from "./types";
+import { clamp, formatDollars, formatInt, monthYear, plural, walkMinutes } from "./util";
+import type { RatedFood } from "./sources/google";
+import type { PlaceSummary } from "./sources/overpass";
+
+const SQ_M_PER_SQ_MI = 2_589_988;
+
+export const TOPIC_TITLES: Record<TopicId, string> = {
+  commute: "Commute",
+  rent: "Rent and price",
+  safety: "Safety",
+  neighborhood: "Neighborhood",
+  light: "View and light",
+  noise: "Noise",
+  building: "Building",
+  coming: "What's coming",
+};
+
+type Fact = Topic["facts"][number];
+
+function graded(
+  id: TopicId,
+  score: number,
+  headline: string,
+  detail: string,
+  facts: Fact[],
+  sources: Source[],
+  summary: string = headline,
+): Topic {
+  const rounded = Math.round(clamp(score, 0, 100));
+  return {
+    id,
+    title: TOPIC_TITLES[id],
+    status: "ok",
+    score: rounded,
+    grade: gradeFor(rounded),
+    headline,
+    detail,
+    summary,
+    facts,
+    sources,
+  };
+}
+
+function ungraded(id: TopicId, status: Topic["status"], detail: string, sources: Source[] = []): Topic {
+  return { id, title: TOPIC_TITLES[id], status, score: null, grade: null, headline: null, detail, summary: null, facts: [], sources };
+}
+
+export function failed(id: TopicId): Topic {
+  return ungraded(id, "error", "This couldn't be loaded just now. Reload the page to try again.");
+}
+
+function feet(metres: number): string {
+  const ft = metres * 3.28084;
+  return ft < 1000 ? `${formatInt(Math.round(ft / 10) * 10)} feet` : `${(ft / 5280).toFixed(1)} miles`;
+}
+
+function percent(ratio: number): string {
+  return `${Math.round(Math.abs(ratio - 1) * 100)}%`;
+}
+
+function timesRate(ratio: number): string {
+  return `${ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1)} times`;
+}
+
+/** People living within `radiusM` of the address, estimated from its census tract. */
+function residentsWithin(geo: Geo, radiusM: number): number {
+  const perSqM = geo.tract
+    ? geo.tract.population / geo.tract.landSqM
+    : cityDensity(geo.city) / SQ_M_PER_SQ_MI;
+  // Parks, offices and industrial tracts have few residents; never assume fewer than the city average.
+  const floor = cityDensity(geo.city) / SQ_M_PER_SQ_MI;
+  return Math.max(perSqM, floor) * Math.PI * radiusM * radiusM;
+}
+
+const MODE_LABEL = { transit: "transit", bike: "bike", walk: "foot", car: "car" } as const;
+
+export function commuteTopic(commute: CommuteResult | null, profile: Profile): Topic {
+  if (!profile.officeAddress || !commute) {
+    return ungraded("commute", "needs-input", "Add your office address in your profile to grade the commute.");
+  }
+  let score = curve(commute.minutes, [
+    [15, 100], [25, 92], [35, 82], [45, 70], [60, 52], [75, 35], [90, 20], [120, 5],
+  ]);
+  const over = commute.minutes - profile.maxMinutes;
+  if (over > 0) score -= 8;
+  const how = commute.routed
+    ? commute.summary ?? `by ${MODE_LABEL[commute.mode]}`
+    : `by ${MODE_LABEL[commute.mode]}, estimated from distance`;
+  const facts: Fact[] = [
+    { label: "Door to door", value: `${commute.minutes} min`, note: how },
+    {
+      label: "Your limit",
+      value: `${profile.maxMinutes} min`,
+      note: over > 0 ? `This trip is ${over} min over it.` : "This trip is within it.",
+      bad: over > 0,
+    },
+    { label: "Distance", value: `${(commute.distanceKm * 0.621371).toFixed(1)} miles`, note: `To ${profile.officeAddress}` },
+  ];
+  if (!commute.routed) {
+    facts.push({
+      label: "How this was worked out",
+      value: "Estimate",
+      note: "Based on straight-line distance. Add a Google Maps key for real routes and timetables.",
+    });
+  }
+  return graded("commute", score, `${commute.minutes} min`, `to your office ${how}`, facts, [
+    { name: commute.routed ? "Google Routes" : "Stoop estimate from distance" },
+  ]);
+}
+
+function latest(series: [string, number][]): number | null {
+  return series.length ? series[series.length - 1][1] : null;
+}
+
+/** Fractional change over the last 12 months of a monthly series. */
+function yearChange(series: [string, number][]): number | null {
+  if (series.length < 13) return null;
+  const now = series[series.length - 1][1];
+  const then = series[series.length - 13][1];
+  return then > 0 ? now / then - 1 : null;
+}
+
+function changeText(change: number): string {
+  const pct = Math.abs(change * 100);
+  if (pct < 0.5) return "flat over the last year";
+  return `${change > 0 ? "up" : "down"} ${pct.toFixed(pct < 10 ? 1 : 0)}% in a year`;
+}
+
+const MORTGAGE_RATE = 0.065;
+
+/** Monthly principal and interest on a 30-year loan for 80% of the price. */
+function mortgagePayment(price: number): number {
+  const loan = price * 0.8;
+  const monthly = MORTGAGE_RATE / 12;
+  return (loan * monthly) / (1 - (1 + monthly) ** -360);
+}
+
+export function rentTopic(series: RentSeries | null, geo: Geo, profile: Profile, unit: UnitSettings): Topic {
+  const cityName = CITIES[geo.city].name;
+  const source: Source = { name: "Zillow Research", url: "https://www.zillow.com/research/data/" };
+  const rent = series ? latest(series.rent) : null;
+  if (!series || rent === null) {
+    return ungraded(
+      "rent",
+      "unavailable",
+      geo.zip ? `Zillow publishes no rent figure for ZIP code ${geo.zip}.` : "No ZIP code was found for this address.",
+      [source],
+    );
+  }
+  const cityRent = latest(series.cityRent);
+  const change = yearChange(series.rent);
+  const cityChange = yearChange(series.cityRent);
+  const compared = unit.askingRent ?? rent;
+  const reference = profile.rentMax ?? cityRent ?? rent;
+  let score = 100 - (compared / reference - 0.8) * 100;
+  if (change !== null && cityChange !== null) score -= clamp((change - cityChange) * 150, -8, 8);
+
+  const borrowed = geo.zip !== null && geo.zip !== series.zip;
+  const facts: Fact[] = [
+    {
+      label: `Typical rent in ${series.zip}`,
+      value: formatDollars(rent),
+      note:
+        `All home sizes${change !== null ? `, ${changeText(change)}` : ""}.` +
+        (borrowed ? ` Zillow has no figure for ${geo.zip}, so this is the nearest ZIP code that has one.` : ""),
+    },
+  ];
+  if (cityRent !== null) {
+    facts.push({
+      label: `Typical rent in ${cityName}`,
+      value: formatDollars(cityRent),
+      note: cityChange !== null ? `${changeText(cityChange)[0].toUpperCase()}${changeText(cityChange).slice(1)}.` : undefined,
+    });
+  }
+  if (unit.askingRent) {
+    const ratio = unit.askingRent / rent;
+    facts.push({
+      label: "This listing",
+      value: formatDollars(unit.askingRent),
+      note:
+        Math.abs(ratio - 1) < 0.03
+          ? "In line with the typical rent here."
+          : `${percent(ratio)} ${ratio > 1 ? "above" : "below"} the typical rent here.`,
+      bad: ratio > 1.1,
+    });
+  }
+  if (profile.rentMax) {
+    const overBudget = compared - profile.rentMax;
+    facts.push({
+      label: "Your budget",
+      value: `Up to ${formatDollars(profile.rentMax)}`,
+      note: overBudget > 0 ? `${formatDollars(overBudget)} a month over it.` : "Within it.",
+      bad: overBudget > 0,
+    });
+  }
+  const value = latest(series.homeValue);
+  if (value !== null) {
+    const valueChange = yearChange(series.homeValue);
+    facts.push({
+      label: `Typical home value in ${series.zip}`,
+      value: value >= 1_000_000 ? `$${(value / 1_000_000).toFixed(2)}m` : formatDollars(value),
+      note: `${valueChange !== null ? `${changeText(valueChange)[0].toUpperCase()}${changeText(valueChange).slice(1)}. ` : ""}About ${formatDollars(mortgagePayment(value))} a month to buy, with 20% down at ${(MORTGAGE_RATE * 100).toFixed(1)}% over 30 years.`,
+    });
+  }
+  const detail = `typical rent in ${series.zip}${change !== null ? `, ${changeText(change)}` : ""}`;
+  return graded(
+    "rent",
+    score,
+    formatDollars(compared),
+    unit.askingRent ? "asked for this listing" : detail,
+    facts,
+    [source],
+    `${formatDollars(compared)} ${unit.askingRent ? "asked" : "typical rent"}`,
+  );
+}
+
+export function safetyTopic(crime: CrimeStats | null, geo: Geo): Topic {
+  if (!crime) return ungraded("safety", "unavailable", `${CITIES[geo.city].name} doesn't publish crime reports by location.`);
+  const meta = CITIES[geo.city];
+  const localRate = crime.nearby / residentsWithin(geo, crime.radiusM);
+  const cityRate = crime.cityTotal / meta.population;
+  const ratio = cityRate > 0 ? localRate / cityRate : 1;
+  let headline: string;
+  let summary: string;
+  if (Math.abs(ratio - 1) < 0.05) {
+    headline = "Average";
+    summary = "About the city average";
+  } else if (ratio >= 2) {
+    headline = `${ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1)}×`;
+    summary = `${timesRate(ratio)} the city average`;
+  } else {
+    headline = `${ratio < 1 ? "−" : "+"}${percent(ratio)}`;
+    summary = `${percent(ratio)} ${ratio < 1 ? "below" : "above"} the city average`;
+  }
+
+  let trend = "";
+  if (crime.nearbyPrevious && crime.nearbyPrevious > 0) {
+    const change = crime.nearby / crime.nearbyPrevious - 1;
+    trend = Math.abs(change) < 0.03 ? ", level with a year earlier" : `, ${change < 0 ? "down" : "up"} ${Math.round(Math.abs(change) * 100)}% on a year earlier`;
+  }
+  const facts: Fact[] = [
+    {
+      label: `Reports within ${feet(crime.radiusM)}`,
+      value: formatInt(crime.nearby),
+      note: `${crime.periodLabel}.`,
+    },
+  ];
+  if (crime.nearbyPrevious !== null) {
+    facts.push({ label: "Same period a year earlier", value: formatInt(crime.nearbyPrevious) });
+  }
+  for (const category of crime.categories.slice(0, 4)) {
+    facts.push({ label: category.label, value: formatInt(category.count) });
+  }
+  facts.push({
+    label: "How to read this",
+    value: "Per resident",
+    note: "Reports are compared with the number of people living nearby. Busy shopping and nightlife areas read higher because visitors are counted too.",
+  });
+  return graded(
+    "safety",
+    ratioScore(ratio, 40),
+    headline,
+    `reported crime per resident against the ${meta.name} average${trend}`,
+    facts,
+    [crime.source],
+    summary,
+  );
+}
+
+export function noiseTopic(noise: NoiseStats | null, places: NearbyPlaces | null, geo: Geo): Topic {
+  if (!noise) {
+    return ungraded(
+      "noise",
+      "unavailable",
+      `${CITIES[geo.city].name} doesn't publish noise complaints in enough detail to grade one block.`,
+    );
+  }
+  const meta = CITIES[geo.city];
+  const localRate = noise.nearby / residentsWithin(geo, noise.radiusM);
+  const cityRate = noise.cityTotal / meta.population;
+  const ratio = cityRate > 0 ? localRate / cityRate : 1;
+  const bars = places ? places.places.filter((p) => p.kind === "bar" && p.distanceM <= 150).length : 0;
+  const score = ratioScore(ratio, 30, 78) - Math.min(10, bars * 3);
+  const comparison =
+    Math.abs(ratio - 1) < 0.1
+      ? "about the city rate"
+      : ratio > 1
+        ? `${timesRate(ratio)} the city rate`
+        : `${percent(ratio)} below the city rate`;
+  const facts: Fact[] = [
+    { label: `Complaints within ${feet(noise.radiusM)}`, value: formatInt(noise.nearby), note: `In ${noise.periodLabel}.` },
+    ...noise.categories.slice(0, 4).map((c) => ({ label: c.label, value: formatInt(c.count) })),
+  ];
+  if (places) {
+    facts.push({
+      label: "Bars and clubs within 500 feet",
+      value: String(bars),
+      note: bars > 0 ? "Late-night venues this close often mean noise after midnight." : undefined,
+      bad: bars >= 2,
+    });
+  }
+  return graded(
+    "noise",
+    score,
+    formatInt(noise.nearby),
+    `${noise.nearby === 1 ? "complaint" : "complaints"} nearby in ${noise.periodLabel}, ${comparison}`,
+    facts,
+    places ? [noise.source, { name: "OpenStreetMap", url: "https://www.openstreetmap.org" }] : [noise.source],
+    plural(noise.nearby, "noise complaint"),
+  );
+}
+
+export function neighborhoodTopic(geo: Geo, summary: PlaceSummary | null, rated: RatedFood | null): Topic {
+  if (!summary) return failed("neighborhood");
+  const { food, supermarket, pharmacy, park, station, laundry } = summary;
+  type Near = PlaceSummary["supermarket"];
+  const mins = (p: Near) => (p ? walkMinutes(p.distanceM) : null);
+
+  let score = 35 + Math.min(25, food / 3);
+  const s = mins(supermarket);
+  score += s === null ? 0 : s <= 5 ? 12 : 8;
+  score += mins(pharmacy) === null ? 0 : 6;
+  const p = mins(park);
+  score += p === null ? 0 : p <= 5 ? 10 : 7;
+  const t = mins(station);
+  score += t === null ? 0 : t <= 5 ? 12 : 8;
+
+  const away = (place: Near, none: string) =>
+    place ? `${mins(place)} min walk${place.name ? `, ${place.name}` : ""}` : none;
+  const facts: Fact[] = [];
+  if (geo.tract) {
+    const density = (geo.tract.population / geo.tract.landSqM) * SQ_M_PER_SQ_MI;
+    const ratio = density / cityDensity(geo.city);
+    facts.push({
+      label: "Population density",
+      value: `${formatInt(Math.round(density / 100) * 100)} per sq mile`,
+      note:
+        Math.abs(ratio - 1) < 0.15
+          ? `About the ${CITIES[geo.city].name} average, for the blocks around this address.`
+          : `${ratio > 1 ? `${timesRate(ratio)} the` : `${percent(ratio)} below the`} ${CITIES[geo.city].name} average, for the blocks around this address.`,
+    });
+  }
+  facts.push({ label: "Places to eat", value: String(food), note: "Restaurants and cafes within a 10-minute walk." });
+  if (rated) {
+    facts.push({
+      label: "Highly rated",
+      value: `${rated.highlyRated} of ${rated.sampled}`,
+      note: "Of the most popular restaurants nearby, the number rated 4.5 or higher on Google.",
+    });
+  }
+  facts.push(
+    { label: "Supermarket", value: away(supermarket, "None within a 10-minute walk"), bad: !supermarket },
+    { label: "Pharmacy", value: away(pharmacy, "None within a 10-minute walk") },
+    { label: "Park", value: away(park, "None within a 10-minute walk") },
+    { label: "Rail or subway", value: away(station, "None within a 10-minute walk"), bad: !station },
+  );
+  if (laundry) facts.push({ label: "Laundromat", value: away(laundry, "") });
+
+  const detailParts = [`${food === 1 ? "place" : "places"} to eat within a 10-minute walk`];
+  if (supermarket) detailParts.push(`supermarket ${mins(supermarket)} min away`);
+  return graded(
+    "neighborhood",
+    score,
+    formatInt(food),
+    detailParts.join(", "),
+    facts,
+    [
+      { name: "OpenStreetMap", url: "https://www.openstreetmap.org" },
+      { name: "US Census 2020", url: "https://www.census.gov" },
+      ...(rated ? [{ name: "Google Places" }] : []),
+    ],
+    plural(food, "place to eat", "places to eat"),
+  );
+}
+
+export function lightTopic(sun: SunHours | null, unit: UnitSettings): Topic {
+  if (!unit.floor || !unit.facing) {
+    return ungraded("light", "needs-input", "Add the floor and the direction the windows face to estimate sunlight.");
+  }
+  if (!sun) return failed("light");
+  const score = curve(sun.december, [[0, 35], [1, 55], [2, 68], [3, 78], [4, 86], [5, 92], [6, 96]]) +
+    (sun.june >= 6 ? 2 : sun.june < 2 ? -4 : 0);
+  const facts: Fact[] = [
+    {
+      label: "Shortest day",
+      value: `${sun.december} h of direct sun`,
+      note: sun.decemberWindow ? `Roughly ${sun.decemberWindow} on December 21.` : "No direct sun reaches this window on December 21.",
+      bad: sun.december < 1,
+    },
+    { label: "Longest day", value: `${sun.june} h of direct sun`, note: "On June 21." },
+    {
+      label: "How this was worked out",
+      value: "Estimate",
+      note: `Sun position for a floor-${unit.floor} window facing ${FACING_LABEL[unit.facing]}, blocked by neighbouring buildings at the heights recorded in OpenStreetMap. Trees are ignored and some building heights are missing.`,
+    },
+  ];
+  return graded(
+    "light",
+    score,
+    `${sun.december} h`,
+    `of direct sun in December, ${sun.june} h in June, facing ${FACING_LABEL[unit.facing]}`,
+    facts,
+    [{ name: "OpenStreetMap building heights", url: "https://www.openstreetmap.org" }],
+    `${sun.december} h of December sun`,
+  );
+}
+
+export function buildingTopic(facts: BuildingFacts | null, geo: Geo): Topic {
+  if (!facts) return ungraded("building", "unavailable", `${CITIES[geo.city].name} doesn't publish building records Stoop can read.`);
+  const known = facts.openIssues !== null;
+  if (!known && facts.yearBuilt === null && facts.notes.every((n) => !n.bad)) {
+    return ungraded(
+      "building",
+      "unavailable",
+      facts.notes[0]?.value ?? "No city records were found for this building.",
+      facts.sources,
+    );
+  }
+  const open = facts.openIssues ?? 0;
+  const serious = facts.seriousIssues ?? 0;
+  const perHome = open / Math.max(facts.units ?? 4, 1);
+  let score = 92 - Math.min(45, perHome * 30) - Math.min(25, serious * 2.5);
+  score -= Math.min(18, facts.notes.filter((n) => n.bad).length * 6);
+
+  const singular = facts.issueLabel.replace(/s$/, "");
+  const issueWords = open === 1 ? singular : facts.issueLabel;
+  const summary = known
+    ? open === 0
+      ? `No ${facts.issueLabel}`
+      : `${formatInt(open)} ${issueWords}`
+    : "No violation record";
+  const headline = known ? formatInt(open) : "–";
+  const detailParts: string[] = [];
+  if (known) detailParts.push(issueWords);
+  if (known && open > 0) detailParts.push(serious > 0 ? `${serious} of them serious` : "none serious");
+  if (facts.yearBuilt) detailParts.push(`built ${facts.yearBuilt}`);
+  if (facts.units) detailParts.push(plural(facts.units, "home"));
+
+  const rows: Fact[] = [];
+  if (known) {
+    rows.push({
+      label: facts.issueLabel[0].toUpperCase() + facts.issueLabel.slice(1),
+      value: formatInt(open),
+      note: open > 0 ? (serious > 0 ? `${serious} classed as serious.` : "None classed as serious.") : undefined,
+      bad: serious > 0,
+    });
+  }
+  for (const note of facts.notes) rows.push({ label: note.label, value: note.value, bad: note.bad });
+  if (facts.yearBuilt) rows.push({ label: "Built", value: String(facts.yearBuilt) });
+  if (facts.floors) rows.push({ label: "Floors", value: String(facts.floors) });
+  if (facts.units) rows.push({ label: "Homes", value: formatInt(facts.units) });
+  if (facts.owner) rows.push({ label: "Owner on record", value: facts.owner });
+  return graded("building", score, headline, detailParts.join(", ") || "from city records", rows, facts.sources, summary);
+}
+
+export function comingTopic(construction: ConstructionStats | null, geo: Geo): Topic {
+  if (!construction) {
+    return ungraded("coming", "unavailable", `${CITIES[geo.city].name} doesn't publish building permits Stoop can read.`);
+  }
+  const { projects } = construction;
+  let score = 96;
+  for (const project of projects) {
+    const tall = (project.stories ?? 0) >= 8;
+    const mid = (project.stories ?? 0) >= 4;
+    if (project.distanceM <= 60) score -= tall ? 40 : mid ? 28 : 18;
+    else if (project.distanceM <= 150) score -= tall ? 14 : 9;
+    else score -= 5;
+  }
+  score = Math.max(15, score);
+  const facts: Fact[] = projects.slice(0, 8).map((project) => ({
+    label: project.label,
+    value: `${feet(project.distanceM)} away`,
+    note: [
+      project.address,
+      project.filed ? `filed ${monthYear(new Date(project.filed))}` : null,
+      project.status,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    bad: project.distanceM <= 60,
+  }));
+  if (projects.length === 0) {
+    return graded(
+      "coming",
+      score,
+      "0",
+      `new buildings ${construction.sinceLabel} within ${feet(construction.radiusM)}`,
+      [{ label: "New buildings nearby", value: "None", note: `Permits ${construction.sinceLabel}.` }],
+      [construction.source],
+      "Nothing filed nearby",
+    );
+  }
+  const first = projects[0];
+  return graded(
+    "coming",
+    score,
+    String(projects.length),
+    `${projects.length === 1 ? "new building" : "new buildings"} ${construction.sinceLabel}, the nearest ${feet(first.distanceM)} away`,
+    facts,
+    [construction.source],
+    plural(projects.length, "new building"),
+  );
+}

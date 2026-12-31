@@ -1,0 +1,57 @@
+.map {
+  position: absolute;
+  inset: 0;
+}
+
+.pin {
+  cursor: default;
+}
+
+/* The main address: a filled circle with a white centre and a short pointer below. */
+.address {
+  width: 28px;
+  height: 36px;
+  background:
+    radial-gradient(circle at 14px 14px, #fff 0 5.5px, transparent 6px),
+    radial-gradient(circle at 14px 14px, var(--ink) 0 14px, transparent 14.5px);
+  position: relative;
+}
+
+.address::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 23px;
+  border-left: 9px solid transparent;
+  border-right: 9px solid transparent;
+  border-top: 13px solid var(--ink);
+}
+
+.letter {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #fff;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.office {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: #fff;
+  border: 3px solid var(--ink);
+}
+
+.saved {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 0 4px, var(--ink) 4.5px);
+}
