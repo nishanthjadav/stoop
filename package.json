@@ -11,6 +11,7 @@
     "test:live": "LIVE=1 vitest run",
     "data:rent": "node scripts/fetch-rent.mjs",
     "data:streets": "node scripts/fetch-streets.mjs",
+    "data:census": "node scripts/fetch-census.mjs",
     "predev": "node scripts/copy-map-worker.mjs",
     "prebuild": "node scripts/copy-map-worker.mjs"
   },

@@ -28,14 +28,17 @@ jobs:
       # A failed street refresh keeps the old list rather than failing the rent update.
       - run: node scripts/fetch-streets.mjs
         continue-on-error: true
+      # Census and HUD rents by bedroom change once a year; a failure keeps the old file.
+      - run: node scripts/fetch-census.mjs
+        continue-on-error: true
       - name: Commit if anything changed
         run: |
-          if git diff --quiet -- data/rent.json data/streets.json; then
+          if git diff --quiet -- data/rent.json data/streets.json data/census.json; then
             echo "Bundled data is already current."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/rent.json data/streets.json
-          git commit -m "Refresh Zillow rent data and street names"
+          git add data/rent.json data/streets.json data/census.json
+          git commit -m "Refresh rent data, street names, and census figures"
           git push

@@ -17,9 +17,17 @@ Open http://localhost:3000. No keys are needed. Signing in works locally too: th
 
 ## Data
 
-Every figure is fetched live for the address when a report opens, then cached for a day. Sources are each city's open data (police, 311, buildings, permits), the US Census, OpenStreetMap, and Zillow Research.
+Every figure is fetched live for the address when a report opens, then cached for a day. All of these are free and need no key:
 
-Two files are bundled and rebuilt by a monthly GitHub workflow: Zillow rent by ZIP code (`npm run data:rent`) and street names for address autocomplete (`npm run data:streets`).
+- **City open data:** police reports, 311, building violations, permits, evictions, rat inspections.
+- **Federal maps:** US DOT transportation noise, FEMA flood zones, EPA walkability.
+- **Census and HUD:** what tenants pay by number of bedrooms, vacancy, income, and fair market rents.
+- **Zillow Research:** typical asking rent and home value by ZIP code.
+- **OpenStreetMap:** places nearby, building heights, street names.
+- **Bike share:** Citi Bike, Bay Wheels, Divvy, Bluebikes, Indego, and POGOH station feeds.
+- **Affordable housing:** open lotteries and waitlists from NYC Housing Connect, San Francisco DAHLIA, and Boston Metrolist.
+
+Three files are bundled and rebuilt by a monthly GitHub workflow: Zillow rent (`npm run data:rent`), street names for autocomplete (`npm run data:streets`), and census and HUD figures (`npm run data:census`).
 
 ## Settings
 
@@ -30,7 +38,8 @@ Copy `.env.example` to `.env.local`. Everything is optional.
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Sign in with Google. Create a "Web application" OAuth client in Google Cloud Console with the redirect URI `http://localhost:3000/sign-in/google/callback` |
 | `RENTCAST_API_KEY` | Real listings in Explore, from [RentCast](https://www.rentcast.io/api). An area with a matching listing fits your budget whatever its typical rent |
 | `RENTCAST_MONTHLY_LIMIT` | The most listing requests to make in a month (default 50, the free plan's allowance). RentCast bills for requests past a plan's allowance instead of refusing them, so Stoop stops itself |
-| `GOOGLE_MAPS_SERVER_KEY` | Real travel times and restaurant ratings |
+| `ROUTING_CONTACT` | Real travel times from [Transitous](https://transitous.org/api/), free and with no key: transit timetables, walking, and cycling. Set it to a website or email address for your copy of Stoop, which Transitous asks every project to send. It is for open-source, non-commercial projects |
+| `GOOGLE_MAPS_SERVER_KEY` | Travel times with traffic, and restaurant ratings |
 | `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY` | The street photo and the 3D view from the window |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Sign-in links sent by email |
 | `DATABASE_URL`, `DATABASE_AUTH_TOKEN` | A hosted accounts database (defaults to the local file `stoop.db`) |
@@ -62,10 +71,10 @@ npm run test:live   # every city adapter against the real public APIs
 
 ## Limits worth knowing
 
-- Without a RentCast key, Explore judges rent on Zillow's typical figure for all home sizes, so a studio can fit where the area appears not to.
+- Without a RentCast key, Explore judges rent on an estimate for the wanted size: Zillow's typical rent scaled by how that size compares in census data. Individual homes list above and below it.
 - RentCast has standard leases only. For a short stay, Explore points to sublet and short-stay sites instead; no data source Stoop can use carries lease length.
-- Noise is graded only in New York and San Francisco; the other cities publish too little to judge one block.
-- Without a Google key the commute is an estimate from straight-line distance.
+- Noise complaints are usable only in New York and San Francisco. Elsewhere the grade comes from the US DOT noise map, which models road, rail, and aircraft noise and is a rough guide for one address.
+- Without `ROUTING_CONTACT` or a Google key, the commute is an estimate from straight-line distance. Driving times are always an estimate unless a Google key is set, because free routing ignores traffic.
 - Sunlight ignores trees, and some building heights are missing.
 - Autocomplete outside New York completes street names; it does not check that the house number exists.
 - Building records are deepest in New York. Each adapter's comments say what its city does not publish.
