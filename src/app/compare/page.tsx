@@ -1,8 +1,8 @@
-import Form from "next/form";
 import Link from "next/link";
 import { Suspense } from "react";
 import AddressInput from "@/components/AddressInput";
 import { Header } from "@/components/Header";
+import NavForm from "@/components/NavForm";
 import MapPanel, { type MapPin } from "@/components/MapPanel";
 import PagePending from "@/components/PagePending";
 import { Check, CitySelect, Grade } from "@/components/bits";
@@ -292,7 +292,7 @@ function headline(
   differing: { id: Topic["id"]; gap: number }[],
 ): string {
   if (a.score === null || b.score === null) {
-    return "There isn't enough data to score both of these.";
+    return "There isn't enough data to score both of these";
   }
   const aLeads = a.score >= b.score;
   const leader = aLeads ? a : b;
@@ -305,11 +305,11 @@ function headline(
   if (high === low) {
     const topics = differing.slice(0, 3).map((row) => TOPIC_NOUN[row.id]);
     return topics.length
-      ? `Both score ${high}, but they differ on ${listWords(topics)}.`
-      : `Both score ${high}, with no topic far apart.`;
+      ? `Both score ${high}, but they differ on ${listWords(topics)}`
+      : `Both score ${high}, with no topic far apart`;
   }
   const reason = wins.length ? `, on ${listWords(wins)}` : "";
-  return `${leader.name} leads ${high} to ${low}${reason}.`;
+  return `${leader.name} leads ${high} to ${low}${reason}`;
 }
 
 /** Split two sets of topics into the rows that really differ (largest gap first) and the rest. */
@@ -358,7 +358,7 @@ async function AreaCompare({
         {
           city: criteria.city,
           office,
-          mode: criteria.mode,
+          modes: criteria.modes,
           maxMinutes: criteria.maxMinutes,
           rentMax: criteria.rentMax,
           priorities: profile.priorities,
@@ -373,7 +373,7 @@ async function AreaCompare({
           <Header current="compare" />
           <main className={styles.chooser}>
             <h1 className={styles.heading}>
-              Those two areas couldn&apos;t be compared.
+              Those two areas couldn&apos;t be compared
             </h1>
             <p className={ui.muted}>
               {problem ??
@@ -664,14 +664,21 @@ function Chooser({
       <Header current="compare" />
       <main className={ui.columnCentered}>
         <h1 className={`${ui.display} reveal`}>
-          Put two addresses side by side, topic by topic.
+          Compare two addresses side by side
         </h1>
         {problem && (
           <p className={ui.error} role="alert">
             {problem}
           </p>
         )}
-        <Form action="/compare" className={styles.chooserForm}>
+        <NavForm
+          action="/compare"
+          className={styles.chooserForm}
+          submit="Compare"
+          pending="Comparing…"
+          buttonClassName={ui.button}
+          buttonStyle={{ alignSelf: "flex-start" }}
+        >
           <AddressField
             key={`a|${a.city}|${a.address}`}
             letter="A"
@@ -686,14 +693,7 @@ function Chooser({
             addressName="b"
             value={b}
           />
-          <button
-            type="submit"
-            className={ui.button}
-            style={{ alignSelf: "flex-start" }}
-          >
-            Compare
-          </button>
-        </Form>
+        </NavForm>
         {saved.length > 0 && (
           <div className={styles.savedPicks}>
             <span className={ui.small}>Or start from a saved address:</span>

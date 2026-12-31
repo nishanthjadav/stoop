@@ -80,15 +80,15 @@ export default function ProfileForm({ profile }: { profile: Profile }) {
           </div>
           <div className={styles.row}>
             <fieldset className={styles.fieldset} style={{ flex: "1 1 280px" }}>
-              <legend className={styles.legendLabel}>How you travel</legend>
+              <legend className={styles.legendLabel}>Ways you travel</legend>
               <div className={ui.segmented}>
                 {TRAVEL_MODES.map((mode) => (
                   <label key={mode.id} className={ui.segment}>
                     <input
-                      type="radio"
+                      type="checkbox"
                       name="travelMode"
                       value={mode.id}
-                      defaultChecked={profile.travelMode === mode.id}
+                      defaultChecked={profile.travelModes.includes(mode.id)}
                     />
                     <span>{mode.label}</span>
                   </label>

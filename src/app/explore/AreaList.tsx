@@ -71,7 +71,7 @@ export default function AreaList({ rows, criteria }: { rows: AreaRowData[]; crit
               <p className={styles.facts}>
                 {commute?.status === "ok" && (
                   <span>
-                    {commute.headline} by {MODE_WORDS[criteria.mode]}
+                    {commute.headline} by {MODE_WORDS[area.commuteMode ?? criteria.modes[0]]}
                   </span>
                 )}
                 <span>${area.rent.toLocaleString("en-US")} rent</span>

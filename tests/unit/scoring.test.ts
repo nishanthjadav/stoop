@@ -54,7 +54,7 @@ test("the overall score counts priority topics double and ignores ungraded ones"
 
 test("the verdict names the strongest and weakest topics", () => {
   const text = verdict([topic("commute", 95), topic("rent", 85), topic("noise", 40), topic("safety", 70)]);
-  expect(text).toBe("Strong on the commute and rent, weak on noise.");
+  expect(text).toBe("Strong on the commute and rent, weak on noise");
   expect(verdict([topic("commute", 95)])).toMatch(/isn't enough data/);
 });
 

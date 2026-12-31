@@ -1,6 +1,6 @@
 .heading {
   font-weight: 500;
-  font-size: 34px;
+  font-size: 29px;
   line-height: 1.15;
   letter-spacing: -0.025em;
   text-wrap: balance;
@@ -253,4 +253,29 @@
 .keyReach {
   border-radius: 50%;
   border: 1.5px dashed var(--muted);
+}
+
+/* The criteria and, while a search runs, the note and placeholder rows under them. */
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.loading {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* While a new search runs, the results it will replace step back. */
+.controls[data-pending] ~ * {
+  opacity: 0.4;
+  transition: opacity 0.25s var(--ease);
+  pointer-events: none;
+}
+
+.formProblem {
+  font-size: 14px;
+  color: var(--warn);
 }

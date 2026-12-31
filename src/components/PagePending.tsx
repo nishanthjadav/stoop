@@ -7,6 +7,9 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
+import { DEFAULT_CITY } from "@/lib/constants";
+import { parseCity } from "@/lib/params";
+import { SearchBar } from "./bits";
 import ui from "./ui.module.css";
 
 function Wordmark() {
@@ -67,5 +70,36 @@ export default function PagePending({
     <Suspense fallback={<Single />}>
       <ByUrl splitWhen={splitWhen} note={note} wide={wide} />
     </Suspense>
+  );
+}
+
+function SearchFromUrl() {
+  const params = useSearchParams();
+  return <SearchBar city={parseCity(params.get("city") ?? undefined)} address={params.get("address") ?? ""} />;
+}
+
+/**
+ * The placeholder for a report. It already shows the search bar with the address being
+ * looked up, in the place the report will have it, so the bar on the page before can
+ * glide there and stay put while the rest loads.
+ */
+export function ReportPending() {
+  return (
+    <div className={ui.split}>
+      <div className={ui.content} aria-busy="true">
+        <div className={ui.headerStack}>
+          <Wordmark />
+          <Suspense fallback={<SearchBar city={DEFAULT_CITY} />}>
+            <SearchFromUrl />
+          </Suspense>
+        </div>
+        <p className={ui.small}>Looking up the address and asking the city for its records…</p>
+        <div className={ui.skeleton} style={{ height: 36, width: "60%" }} />
+        <div className={ui.skeleton} style={{ height: 88, width: "45%" }} />
+        <div className={ui.skeleton} style={{ height: 44 }} />
+        <div className={ui.skeleton} style={{ height: 320 }} />
+      </div>
+      <div className={ui.panel} />
+    </div>
   );
 }

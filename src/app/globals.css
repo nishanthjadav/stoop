@@ -138,3 +138,45 @@ select {
     animation: none;
   }
 }
+
+/* Navigation. Going to another page, or from a loading placeholder to the loaded page,
+   cross-fades: the old view leaves quickly and the new one settles in just after. The
+   address search bar is one object across pages, so it glides to its new place. */
+::view-transition {
+  pointer-events: none;
+}
+
+@keyframes page-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+::view-transition-old(.page) {
+  animation: 170ms ease-out both page-out;
+}
+
+::view-transition-new(.page) {
+  animation: 380ms var(--ease) 90ms both page-in;
+}
+
+::view-transition-group(.search-morph) {
+  animation-duration: 460ms;
+  animation-timing-function: var(--ease);
+  z-index: 2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

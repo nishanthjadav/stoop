@@ -3,109 +3,215 @@
 // The criteria for the Explore page. Once there are results it collapses to one
 // line, so the page is mostly the ranking; "Change" opens the full form again.
 
-import Form from "next/form";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import AddressInput from "@/components/AddressInput";
+import {
+  ProgressBar,
+  formQuery,
+  usePendingNavigation,
+} from "@/components/NavForm";
 import { Chevron } from "@/components/bits";
 import ui from "@/components/ui.module.css";
 import { CITIES, CITY_ORDER } from "@/lib/cities/meta";
 import { MAX_MINUTES_OPTIONS, TRAVEL_MODES } from "@/lib/constants";
-import { MODE_WORDS, criteriaQuery, type Criteria } from "@/lib/criteria";
+import { parseCity } from "@/lib/params";
+import { criteriaQuery, modeWords, type Criteria } from "@/lib/criteria";
 import styles from "./explore.module.css";
 
-export default function ExploreControls({ criteria, hasResults }: { criteria: Criteria; hasResults: boolean }) {
+export default function ExploreControls({
+  criteria,
+  hasResults,
+}: {
+  criteria: Criteria;
+  hasResults: boolean;
+}) {
   const [open, setOpen] = useState(!hasResults);
-  const router = useRouter();
+  const [pending, navigate] = usePendingNavigation();
+  // What is missing from the form, said in the page's own words instead of doing nothing.
+  const [problem, setProblem] = useState<string | null>(null);
+  // The city being searched, which the form can change before the page catches up.
+  const [searching, setSearching] = useState(criteria.city);
+
+  // Ranking takes a few seconds, so say what is happening and sketch the list that is coming.
+  const loading = pending && (
+    <div className={`${styles.loading} fade`} role="status">
+      <ProgressBar />
+      <p className={ui.small}>
+        Ranking {CITIES[searching].name} areas on rent and commute, then grading
+        the best on safety and what&apos;s nearby…
+      </p>
+      {!hasResults &&
+        [0, 1, 2].map((row) => (
+          <div key={row} className={ui.skeleton} style={{ height: 72 }} />
+        ))}
+    </div>
+  );
 
   if (!open) {
     const parts = [CITIES[criteria.city].name];
-    if (criteria.office) parts.push(criteria.office, `${criteria.maxMinutes} min by ${MODE_WORDS[criteria.mode]}`);
-    parts.push(criteria.rentMax ? `up to $${criteria.rentMax.toLocaleString("en-US")}` : "any rent");
+    if (criteria.office)
+      parts.push(
+        criteria.office,
+        `${criteria.maxMinutes} min by ${modeWords(criteria.modes)}`,
+      );
+    parts.push(
+      criteria.rentMax
+        ? `up to $${criteria.rentMax.toLocaleString("en-US")}`
+        : "any rent",
+    );
     return (
-      <div className={styles.summary}>
-        <p className={styles.summaryText}>{parts.join(" · ")}</p>
-        <button type="button" className={styles.textButton} onClick={() => setOpen(true)}>
-          Change
-        </button>
-        <label className={styles.nearMisses}>
-          <input
-            type="checkbox"
-            checked={!criteria.strict}
-            onChange={() => router.push(`/explore?${criteriaQuery({ ...criteria, strict: !criteria.strict })}`)}
-          />
-          Include near misses
-        </label>
+      <div className={styles.controls} data-pending={pending || undefined}>
+        <div className={styles.summary}>
+          <p className={styles.summaryText}>{parts.join(" · ")}</p>
+          <button
+            type="button"
+            className={styles.textButton}
+            onClick={() => setOpen(true)}
+          >
+            Change
+          </button>
+          <label className={styles.nearMisses}>
+            <input
+              type="checkbox"
+              checked={!criteria.strict}
+              disabled={pending}
+              onChange={() =>
+                navigate(
+                  `/explore?${criteriaQuery({ ...criteria, strict: !criteria.strict })}`,
+                )
+              }
+            />
+            Include near misses
+          </label>
+        </div>
+        {loading}
       </div>
     );
   }
 
   return (
-    <Form action="/explore" className={styles.form}>
-      <input type="hidden" name="limits" value={criteria.strict ? "hard" : "flexible"} />
-      <div className={styles.row}>
-        <label className={ui.field} style={{ flex: "0 1 170px" }}>
-          City
-          <span className={ui.selectWrap}>
-            <select name="city" defaultValue={criteria.city}>
-              {CITY_ORDER.map((id) => (
-                <option key={id} value={id}>
-                  {CITIES[id].name}
-                </option>
-              ))}
-            </select>
-            <Chevron size={16} />
-          </span>
-        </label>
-        <div className={ui.field} style={{ flex: "1 1 220px" }}>
-          <label htmlFor="explore-office">Office address</label>
-          <AddressInput id="explore-office" className={ui.input} name="office" defaultValue={criteria.office} />
-        </div>
-      </div>
-      <div className={styles.row} style={{ alignItems: "flex-end" }}>
-        <fieldset className={ui.fieldset} style={{ flex: "1 1 260px" }}>
-          <legend className={ui.legendLabel}>How you travel</legend>
-          <div className={ui.segmented}>
-            {TRAVEL_MODES.map((mode) => (
-              <label key={mode.id} className={ui.segment}>
-                <input type="radio" name="mode" value={mode.id} defaultChecked={criteria.mode === mode.id} />
-                <span>{mode.label}</span>
-              </label>
-            ))}
+    <div className={styles.controls} data-pending={pending || undefined}>
+      <form
+        action="/explore"
+        className={styles.form}
+        onChange={() => setProblem(null)}
+        onSubmit={(event) => {
+          event.preventDefault();
+          const data = new FormData(event.currentTarget);
+          const office = String(data.get("office") ?? "").trim();
+          const rent = String(data.get("rent") ?? "").replace(/[$,\s]/g, "");
+          if (!office && !rent) {
+            setProblem("Enter an office address, a rent limit, or both");
+            return;
+          }
+          if (rent && !(Number(rent) > 0)) {
+            setProblem("Enter the rent limit as a number, like 3500");
+            return;
+          }
+          if (office && data.getAll("mode").length === 0) {
+            setProblem("Pick at least one way you travel");
+            return;
+          }
+          if (pending) return;
+          setSearching(parseCity(String(data.get("city") ?? "")));
+          navigate(`/explore?${formQuery(event.currentTarget)}`);
+        }}
+      >
+        <input
+          type="hidden"
+          name="limits"
+          value={criteria.strict ? "hard" : "flexible"}
+        />
+        <div className={styles.row}>
+          <label className={ui.field} style={{ flex: "0 1 170px" }}>
+            City
+            <span className={ui.selectWrap}>
+              <select name="city" defaultValue={criteria.city}>
+                {CITY_ORDER.map((id) => (
+                  <option key={id} value={id}>
+                    {CITIES[id].name}
+                  </option>
+                ))}
+              </select>
+              <Chevron size={16} />
+            </span>
+          </label>
+          <div className={ui.field} style={{ flex: "1 1 220px" }}>
+            <label htmlFor="explore-office">Office address</label>
+            <AddressInput
+              id="explore-office"
+              className={ui.input}
+              name="office"
+              defaultValue={criteria.office}
+            />
           </div>
-        </fieldset>
-        <label className={ui.field} style={{ flex: "0 1 116px" }}>
-          Longest trip
-          <span className={ui.selectWrap}>
-            <select name="max" defaultValue={criteria.maxMinutes}>
-              {MAX_MINUTES_OPTIONS.map((minutes) => (
-                <option key={minutes} value={minutes}>
-                  {minutes} min
-                </option>
+        </div>
+        <div className={styles.row} style={{ alignItems: "flex-end" }}>
+          <fieldset className={ui.fieldset} style={{ flex: "1 1 260px" }}>
+            <legend className={ui.legendLabel}>Ways you travel</legend>
+            <div className={ui.segmented}>
+              {TRAVEL_MODES.map((mode) => (
+                <label key={mode.id} className={ui.segment}>
+                  <input
+                    type="checkbox"
+                    name="mode"
+                    value={mode.id}
+                    defaultChecked={criteria.modes.includes(mode.id)}
+                  />
+                  <span>{mode.label}</span>
+                </label>
               ))}
-            </select>
-            <Chevron size={16} />
-          </span>
-        </label>
-        <label className={ui.field} style={{ flex: "0 1 116px" }}>
-          Rent up to
-          <input
-            className={`${ui.input} ${ui.mono}`}
-            name="rent"
-            inputMode="numeric"
-            placeholder="$"
-            defaultValue={criteria.rentMax ?? ""}
-          />
-        </label>
-        <button type="submit" className={ui.button} style={{ height: 44 }}>
-          Find areas
-        </button>
-        {hasResults && (
-          <button type="button" className={styles.textButton} style={{ height: 44 }} onClick={() => setOpen(false)}>
-            Cancel
+            </div>
+          </fieldset>
+          <label className={ui.field} style={{ flex: "0 1 116px" }}>
+            Longest trip
+            <span className={ui.selectWrap}>
+              <select name="max" defaultValue={criteria.maxMinutes}>
+                {MAX_MINUTES_OPTIONS.map((minutes) => (
+                  <option key={minutes} value={minutes}>
+                    {minutes} min
+                  </option>
+                ))}
+              </select>
+              <Chevron size={16} />
+            </span>
+          </label>
+          <label className={ui.field} style={{ flex: "0 1 116px" }}>
+            Rent up to
+            <input
+              className={`${ui.input} ${ui.mono}`}
+              name="rent"
+              inputMode="numeric"
+              placeholder="$"
+              defaultValue={criteria.rentMax ?? ""}
+            />
+          </label>
+          <button
+            type="submit"
+            className={ui.button}
+            style={{ height: 44 }}
+            aria-busy={pending || undefined}
+          >
+            {pending ? "Finding areas…" : "Find areas"}
           </button>
+          {hasResults && (
+            <button
+              type="button"
+              className={styles.textButton}
+              style={{ height: 44 }}
+              onClick={() => setOpen(false)}
+            >
+              Cancel
+            </button>
+          )}
+        </div>
+        {problem && (
+          <p role="alert" className={`${styles.formProblem} fade`}>
+            {problem}
+          </p>
         )}
-      </div>
-    </Form>
+      </form>
+      {loading}
+    </div>
   );
 }

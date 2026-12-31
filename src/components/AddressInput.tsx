@@ -39,6 +39,8 @@ export default function AddressInput({
   const [items, setItems] = useState<AddressSuggestion[]>([]);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
+  // Shown in place of the browser's own "Please fill out this field" bubble.
+  const [problem, setProblem] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const cache = useRef(new Map<string, AddressSuggestion[]>());
   const latest = useRef(0);
@@ -143,13 +145,27 @@ export default function AddressInput({
         aria-expanded={open}
         aria-controls={listId}
         aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
+        aria-invalid={problem ? true : undefined}
         onChange={(event) => {
+          setProblem(null);
           setValue(event.target.value);
           lookup(event.target.value);
+        }}
+        onInvalid={(event) => {
+          // Cancelling this keeps the browser's bubble away; the form still does not submit.
+          event.preventDefault();
+          close();
+          setProblem("Enter a street address");
+          input.current?.focus();
         }}
         onKeyDown={onKeyDown}
         onBlur={close}
       />
+      {problem && !open && (
+        <span role="alert" className={`${styles.message} fade`}>
+          {problem}
+        </span>
+      )}
       {open && (
         <ul id={listId} role="listbox" aria-label="Suggested addresses" className={`${styles.list} fade`}>
           {items.map((item, index) => (

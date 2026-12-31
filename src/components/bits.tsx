@@ -1,10 +1,11 @@
 // Small presentational pieces used on every page. Safe to import from browser components.
 
-import Form from "next/form";
+import { ViewTransition } from "react";
 import { CITIES, CITY_ORDER } from "@/lib/cities/meta";
 import { isLowGrade } from "@/lib/scoring";
 import type { CityId } from "@/lib/types";
 import AddressInput from "./AddressInput";
+import NavForm from "./NavForm";
 import styles from "./ui.module.css";
 
 export function Chevron({ size = 14 }: { size?: number }) {
@@ -69,7 +70,11 @@ export function CitySelect({ name = "city", value }: { name?: string; value: Cit
   );
 }
 
-/** City and address in one bar. Submitting, or picking a suggestion, goes to the report for that address. */
+/**
+ * City and address in one bar. Submitting, or picking a suggestion, goes to the report for
+ * that address. The bar keeps one identity across pages, so going from the home page to a
+ * report it glides from the middle of the page to the top instead of being swapped.
+ */
 export function SearchBar({
   city,
   address = "",
@@ -82,22 +87,27 @@ export function SearchBar({
   placeholder?: string;
 }) {
   return (
-    <Form action="/report" className={large ? styles.searchLarge : styles.search}>
-      <CitySelect value={city} />
-      <span aria-hidden="true" className={styles.divider} />
-      <AddressInput
-        className={styles.searchInput}
-        name="address"
-        defaultValue={address}
-        placeholder={placeholder}
-        ariaLabel="Address"
-        anchor="bar"
-        submitOnPick
-        required
-      />
-      <button type="submit" className={styles.searchButton}>
-        Look up
-      </button>
-    </Form>
+    <ViewTransition name="address-search" share="search-morph" default="none">
+      <NavForm
+        action="/report"
+        className={large ? styles.searchLarge : styles.search}
+        submit="Look up"
+        pending="Looking up…"
+        buttonClassName={styles.searchButton}
+      >
+        <CitySelect value={city} />
+        <span aria-hidden="true" className={styles.divider} />
+        <AddressInput
+          className={styles.searchInput}
+          name="address"
+          defaultValue={address}
+          placeholder={placeholder}
+          ariaLabel="Address"
+          anchor="bar"
+          submitOnPick
+          required
+        />
+      </NavForm>
+    </ViewTransition>
   );
 }

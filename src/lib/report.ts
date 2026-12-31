@@ -38,7 +38,16 @@ async function geoFor(city: CityId, address: string): Promise<GeoResult> {
   try {
     const geo = await geocode(city, address);
     const adapter = ADAPTERS[city];
-    return { ok: true, geo: adapter.enrich ? await adapter.enrich(geo) : geo };
+    const enriched = adapter.enrich ? await adapter.enrich(geo) : geo;
+    // Some postal addresses carry the city's name but sit in a neighbouring town, where the
+    // city's police, complaint, and permit records stop. Grading one would mislead.
+    if (enriched.ids.outside) {
+      return {
+        ok: false,
+        message: `That address is in ${enriched.ids.outside}, just outside the ${CITIES[city].name} city limits. Stoop only has records for addresses inside the city.`,
+      };
+    }
+    return { ok: true, geo: enriched };
   } catch (error) {
     // "Not found" is an answer worth remembering; anything else should be retried.
     if (error instanceof GeocodeError) return { ok: false, message: error.message };
@@ -103,11 +112,11 @@ async function commuteFor(
   fromLng: number,
   toLat: number,
   toLng: number,
-  mode: TravelMode,
+  modes: TravelMode[],
 ) {
   "use cache";
   cacheLife("days");
-  return commute(city, { lat: fromLat, lng: fromLng }, { lat: toLat, lng: toLng }, mode);
+  return commute(city, { lat: fromLat, lng: fromLng }, { lat: toLat, lng: toLng }, modes);
 }
 
 type Settled<T> = { ok: true; value: T } | { ok: false };
@@ -165,7 +174,7 @@ export async function buildReport(
     settle(unit.floor && unit.facing ? sunFor(city, lat, lng, unit.floor, unit.facing) : Promise.resolve(null)),
     settle(
       hasOffice
-        ? commuteFor(city, lat, lng, profile.officeLat!, profile.officeLng!, profile.travelMode)
+        ? commuteFor(city, lat, lng, profile.officeLat!, profile.officeLng!, profile.travelModes)
         : Promise.resolve(null),
     ),
   ]);

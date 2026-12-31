@@ -4,8 +4,8 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { isCityId } from "./cities/meta";
 import { query } from "./db";
-import { DEFAULT_PROFILE, FACINGS, MAX_PRIORITIES, TOPIC_IDS, TRAVEL_MODES } from "./constants";
-import type { CityId, Facing, Profile, TopicId, TravelMode } from "./types";
+import { DEFAULT_PROFILE, FACINGS, MAX_PRIORITIES, TOPIC_IDS, travelModesIn } from "./constants";
+import type { CityId, Facing, Profile, TopicId } from "./types";
 
 interface ProfileRow {
   office_city: string | null;
@@ -31,12 +31,14 @@ export async function getProfile(userId: string): Promise<Profile> {
   } catch {
     // An unreadable value just means no priorities.
   }
+  const modes = travelModesIn(String(row.travel_mode).split(","));
   return {
     officeCity: isCityId(row.office_city) ? row.office_city : DEFAULT_PROFILE.officeCity,
     officeAddress: row.office_address,
     officeLat: row.office_lat,
     officeLng: row.office_lng,
-    travelMode: TRAVEL_MODES.some((m) => m.id === row.travel_mode) ? (row.travel_mode as TravelMode) : "transit",
+    // Stored as a comma-separated list, e.g. "transit,bike".
+    travelModes: modes.length ? modes : DEFAULT_PROFILE.travelModes,
     maxMinutes: Number(row.max_minutes),
     rentMin: row.rent_min === null ? null : Number(row.rent_min),
     rentMax: row.rent_max === null ? null : Number(row.rent_max),
@@ -62,7 +64,7 @@ export async function saveProfile(userId: string, profile: Profile): Promise<voi
       profile.officeAddress,
       profile.officeLat,
       profile.officeLng,
-      profile.travelMode,
+      profile.travelModes.join(","),
       profile.maxMinutes,
       profile.rentMin,
       profile.rentMax,

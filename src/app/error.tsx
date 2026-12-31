@@ -15,7 +15,7 @@ export default function ErrorPage({ reset }: { error: Error; reset: () => void }
         </Link>
       </div>
       <main className={ui.columnCentered}>
-        <h1 className={ui.display}>Something went wrong loading this page.</h1>
+        <h1 className={ui.display}>Something went wrong loading this page</h1>
         <p className={ui.muted}>It is usually a public data service timing out. Trying again often works.</p>
         <div style={{ display: "flex", gap: 8 }}>
           <button type="button" className={ui.button} onClick={() => reset()}>

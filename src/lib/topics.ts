@@ -105,9 +105,11 @@ export function commuteTopic(commute: CommuteResult | null, profile: Profile): T
   ]);
   const over = commute.minutes - profile.maxMinutes;
   if (over > 0) score -= 8;
+  // With several ways to travel, the commute shown is the quickest of them.
+  const quickest = profile.travelModes.length > 1 ? ", your quickest way" : "";
   const how = commute.routed
-    ? commute.summary ?? `by ${MODE_LABEL[commute.mode]}`
-    : `by ${MODE_LABEL[commute.mode]}, estimated from distance`;
+    ? (commute.summary ?? `by ${MODE_LABEL[commute.mode]}`) + quickest
+    : `by ${MODE_LABEL[commute.mode]}${quickest}, estimated from distance`;
   const facts: Fact[] = [
     { label: "Door to door", value: `${commute.minutes} min`, note: how },
     {

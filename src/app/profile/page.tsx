@@ -51,7 +51,7 @@ async function ProfileLoader() {
       <Header current="profile" />
       <main className={ui.column}>
         <h1 className={`${styles.heading} reveal`}>
-          Your office, budget, and priorities shape every score.
+          Your profile shapes every score
         </h1>
 
         <div className="reveal" style={{ "--i": 2 } as React.CSSProperties}>

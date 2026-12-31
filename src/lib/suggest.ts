@@ -14,7 +14,7 @@
 import "server-only";
 import { cacheLife } from "next/cache";
 import { ADAPTERS } from "./cities";
-import { estimateMinutes } from "./commute";
+import { fastestEstimate } from "./commute";
 import { curve, overallScore } from "./scoring";
 import { geocodePoint } from "./sources/geocode";
 import { getJson } from "./sources/http";
@@ -33,7 +33,8 @@ const MAX_OVER_BUDGET = 0.25;
 export interface SuggestInput {
   city: CityId;
   office: { address: string; lat: number; lng: number } | null;
-  mode: TravelMode;
+  /** Every way the person is willing to travel. Never empty. */
+  modes: TravelMode[];
   maxMinutes: number;
   rentMax: number | null;
   priorities: TopicId[];
@@ -48,6 +49,8 @@ export interface AreaSuggestion {
   lng: number;
   rent: number;
   commuteMinutes: number | null;
+  /** The way of travelling that gives that time: the quickest of the ones asked for. */
+  commuteMode: TravelMode | null;
   /** Dollars a month over the budget, or 0. */
   overBudget: number;
   /** Minutes over the longest acceptable commute, or 0. */
@@ -69,6 +72,7 @@ export interface Suggestions {
 interface Candidate {
   area: ZipArea;
   commuteMinutes: number | null;
+  commuteMode: TravelMode | null;
   distanceKm: number | null;
   overBudget: number;
   overCommute: number;
@@ -104,7 +108,9 @@ function allCandidates(input: SuggestInput): Candidate[] {
     const distanceKm = input.office
       ? distanceM(area.lat, area.lng, input.office.lat, input.office.lng) / 1000
       : null;
-    const commuteMinutes = distanceKm === null ? null : estimateMinutes(distanceKm, input.mode);
+    const quickest = distanceKm === null ? null : fastestEstimate(distanceKm, input.modes);
+    const commuteMinutes = quickest?.minutes ?? null;
+    const commuteMode = quickest?.mode ?? null;
     const overBudget = input.rentMax && area.rent > input.rentMax ? area.rent - input.rentMax : 0;
     const overCommute = commuteMinutes !== null && commuteMinutes > input.maxMinutes ? commuteMinutes - input.maxMinutes : 0;
     let total = rentFit(area.rent, reference) * weight("rent");
@@ -114,7 +120,7 @@ function allCandidates(input: SuggestInput): Candidate[] {
       weights += weight("commute");
     }
     const prelim = total / weights - overrunPenalty(overBudget, input.rentMax, overCommute);
-    return { area, commuteMinutes, distanceKm, overBudget, overCommute, prelim };
+    return { area, commuteMinutes, commuteMode, distanceKm, overBudget, overCommute, prelim };
   });
 }
 
@@ -206,7 +212,7 @@ async function grade(input: SuggestInput, candidates: Candidate[]): Promise<Area
     officeAddress: input.office?.address ?? null,
     officeLat: input.office?.lat ?? null,
     officeLng: input.office?.lng ?? null,
-    travelMode: input.mode,
+    travelModes: input.modes,
     maxMinutes: input.maxMinutes,
     rentMin: null,
     rentMax: input.rentMax,
@@ -223,7 +229,7 @@ async function grade(input: SuggestInput, candidates: Candidate[]): Promise<Area
         ? null
         : {
             minutes: candidate.commuteMinutes,
-            mode: input.mode,
+            mode: candidate.commuteMode ?? input.modes[0],
             routed: false,
             summary: null,
             distanceKm: Math.round((candidate.distanceKm ?? 0) * 10) / 10,
@@ -244,6 +250,7 @@ async function grade(input: SuggestInput, candidates: Candidate[]): Promise<Area
       lng: candidate.area.lng,
       rent: candidate.area.rent,
       commuteMinutes: candidate.commuteMinutes,
+      commuteMode: candidate.commuteMode,
       overBudget: candidate.overBudget,
       overCommute: candidate.overCommute,
       score: fitScore(overallScore(topics, input.priorities), candidate, input.rentMax),

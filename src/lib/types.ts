@@ -218,7 +218,8 @@ export interface Profile {
   officeAddress: string | null;
   officeLat: number | null;
   officeLng: number | null;
-  travelMode: TravelMode;
+  /** Every way the person is willing to travel. Never empty: the commute uses the fastest. */
+  travelModes: TravelMode[];
   maxMinutes: number;
   rentMin: number | null;
   rentMax: number | null;

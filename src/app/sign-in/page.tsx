@@ -34,7 +34,7 @@ export default function SignInPage(props: PageProps<"/sign-in">) {
     <div className={ui.single}>
       <Header current="sign-in" />
       <main className={styles.main}>
-        <h1 className={`${ui.display} reveal`}>Sign in to save addresses and set your commute.</h1>
+        <h1 className={`${ui.display} reveal`}>Sign in to save addresses</h1>
         <Suspense fallback={null}>
           <LinkProblem searchParams={props.searchParams} />
         </Suspense>

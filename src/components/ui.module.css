@@ -521,9 +521,9 @@
 /* The one large heading on a single-column page. */
 .display {
   font-weight: 500;
-  font-size: clamp(32px, 3.8vw, 48px);
-  line-height: 1.08;
-  letter-spacing: -0.035em;
+  font-size: clamp(27px, 2.5vw, 34px);
+  line-height: 1.15;
+  letter-spacing: -0.028em;
   text-wrap: balance;
 }
 
@@ -591,4 +591,40 @@
   .single .header {
     margin-right: -24px;
   }
+}
+
+/* A thin bar along the top of the window while the next page loads. It creeps toward the
+   end without reaching it; the page replacing this one is what finishes it. */
+.progress {
+  position: fixed;
+  z-index: 60;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--ink);
+  transform-origin: left;
+  animation: progress 10s cubic-bezier(0.1, 0.7, 0.2, 1) both;
+}
+
+@keyframes progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(0.94);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress {
+    animation: none;
+    opacity: 0.5;
+  }
+}
+
+.button[aria-busy="true"],
+.searchButton[aria-busy="true"] {
+  opacity: 0.6;
+  cursor: progress;
 }

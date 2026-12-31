@@ -7,11 +7,11 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { createLoginToken, currentUser, deliverLink, normaliseEmail, signOut } from "@/lib/auth";
 import { isCityId } from "@/lib/cities/meta";
-import { DEFAULT_CITY, FACINGS, MAX_MINUTES_OPTIONS, MAX_PRIORITIES, TOPIC_IDS, TRAVEL_MODES } from "@/lib/constants";
+import { DEFAULT_CITY, FACINGS, MAX_MINUTES_OPTIONS, MAX_PRIORITIES, TOPIC_IDS, travelModesIn } from "@/lib/constants";
 import { siteOrigin } from "@/lib/origin";
 import { getProfile, isSaved, listSaved, removeSaved, saveAddress, saveProfile } from "@/lib/profile";
 import { geocodePoint } from "@/lib/sources/geocode";
-import type { Facing, Profile, TopicId, TravelMode } from "@/lib/types";
+import type { Facing, Profile, TopicId } from "@/lib/types";
 
 function text(form: FormData, name: string): string {
   const value = form.get(name);
@@ -88,7 +88,7 @@ export async function saveProfileAction(_previous: ProfileState, form: FormData)
   if (rentMin !== null && rentMax !== null && rentMin > rentMax) {
     return { status: "error", message: "The lower rent is above the upper rent. Swap them or clear one." };
   }
-  const mode = text(form, "travelMode");
+  const modes = travelModesIn(form.getAll("travelMode"));
   const maxMinutes = wholeNumber(form, "maxMinutes", 5, 180);
   const priorities = form
     .getAll("priorities")
@@ -100,7 +100,7 @@ export async function saveProfileAction(_previous: ProfileState, form: FormData)
     officeAddress,
     officeLat,
     officeLng,
-    travelMode: TRAVEL_MODES.some((m) => m.id === mode) ? (mode as TravelMode) : "transit",
+    travelModes: modes.length ? modes : ["transit"],
     maxMinutes: maxMinutes && MAX_MINUTES_OPTIONS.includes(maxMinutes) ? maxMinutes : 35,
     rentMin,
     rentMax,

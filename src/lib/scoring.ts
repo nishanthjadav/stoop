@@ -83,16 +83,12 @@ export function listWords(items: string[]): string {
   return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
 }
 
-function capitalise(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
 /** One sentence naming the strongest and weakest topics. */
 export function verdict(topics: Topic[]): string {
   const graded = topics
     .filter((t): t is Topic & { score: number } => t.status === "ok" && t.score !== null)
     .sort((a, b) => b.score - a.score);
-  if (graded.length < 3) return "There isn't enough data yet to grade this address.";
+  if (graded.length < 3) return "There isn't enough data yet to grade this address";
   const strong = graded.filter((t) => t.score >= 80).slice(0, 2);
   const weak = graded
     .filter((t) => t.score < 60)
@@ -100,8 +96,8 @@ export function verdict(topics: Topic[]): string {
     .reverse();
   const strongText = listWords(strong.map((t) => TOPIC_NOUN[t.id]));
   const weakText = listWords(weak.map((t) => TOPIC_NOUN[t.id]));
-  if (strong.length && weak.length) return `Strong on ${strongText}, weak on ${weakText}.`;
-  if (strong.length) return `Strong on ${strongText}, with nothing graded below a C+.`;
-  if (weak.length) return `Middling overall, and weak on ${weakText}.`;
-  return `Middling across the board. ${capitalise(TOPIC_NOUN[graded[0].id])} is its best point.`;
+  if (strong.length && weak.length) return `Strong on ${strongText}, weak on ${weakText}`;
+  if (strong.length) return `Strong on ${strongText}, with nothing graded below a C+`;
+  if (weak.length) return `Middling overall, and weak on ${weakText}`;
+  return `Middling across the board, best on ${TOPIC_NOUN[graded[0].id]}`;
 }

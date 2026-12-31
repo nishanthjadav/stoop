@@ -13,6 +13,11 @@ export const TRAVEL_MODES: { id: TravelMode; label: string }[] = [
   { id: "car", label: "Car" },
 ];
 
+/** The valid travel modes in a list of values, without repeats, in display order. */
+export function travelModesIn(values: readonly unknown[]): TravelMode[] {
+  return TRAVEL_MODES.map((mode) => mode.id).filter((id) => values.includes(id));
+}
+
 export const FACINGS: { id: Facing; label: string }[] = [
   { id: "N", label: "North" },
   { id: "NE", label: "North-east" },
@@ -35,7 +40,7 @@ export const DEFAULT_PROFILE: Profile = {
   officeAddress: null,
   officeLat: null,
   officeLng: null,
-  travelMode: "transit",
+  travelModes: ["transit"],
   maxMinutes: 35,
   rentMin: null,
   rentMax: null,

@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useActionState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import { requestSignInLink, type SignInState } from "@/app/actions";
 import ui from "@/components/ui.module.css";
 import styles from "./sign-in.module.css";
@@ -33,6 +33,8 @@ function GoogleMark() {
 
 export default function SignInForm({ google }: { google: boolean }) {
   const [state, action, pending] = useActionState(requestSignInLink, INITIAL);
+  // Shown in place of the browser's own "Please fill out this field" bubble.
+  const [problem, setProblem] = useState<string | null>(null);
 
   if (state.status === "sent") {
     return (
@@ -73,14 +75,33 @@ export default function SignInForm({ google }: { google: boolean }) {
     >
       <label className={ui.field}>
         Email
-        <input
-          className={styles.email}
-          type="email"
-          name="email"
-          autoComplete="email"
-          placeholder="you@example.com"
-          required
-        />
+        <span className={styles.emailWrap}>
+          <input
+            className={styles.email}
+            type="email"
+            name="email"
+            autoComplete="email"
+            placeholder="you@example.com"
+            required
+            aria-invalid={problem ? true : undefined}
+            onChange={() => setProblem(null)}
+            onInvalid={(event) => {
+              // Cancelling this keeps the browser's bubble away; the form still does not submit.
+              event.preventDefault();
+              setProblem(
+                event.currentTarget.validity.valueMissing
+                  ? "Enter your email address"
+                  : "Enter a full email address, like you@example.com",
+              );
+              event.currentTarget.focus();
+            }}
+          />
+          {problem && (
+            <span role="alert" className={`${styles.message} fade`}>
+              {problem}
+            </span>
+          )}
+        </span>
       </label>
       <button type="submit" className={ui.button} disabled={pending} style={{ height: 52 }}>
         {pending ? "Creating your link…" : "Email me a sign-in link"}
@@ -100,7 +121,6 @@ export default function SignInForm({ google }: { google: boolean }) {
           </a>
         </>
       )}
-      <p className={ui.small}>No password. If you are new, either way creates your account.</p>
     </form>
   );
 }

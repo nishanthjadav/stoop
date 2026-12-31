@@ -8,7 +8,7 @@ import { currentUser } from "@/lib/auth";
 import { CITIES } from "@/lib/cities/meta";
 import { reachKm } from "@/lib/commute";
 import { DEFAULT_PROFILE } from "@/lib/constants";
-import { MODE_WORDS, parseCriteria, type Criteria } from "@/lib/criteria";
+import { modeWords, parseCriteria, type Criteria } from "@/lib/criteria";
 import { getProfile } from "@/lib/profile";
 import { TOPIC_NOUN, listWords } from "@/lib/scoring";
 import {
@@ -18,7 +18,6 @@ import {
   suggestAreas,
   type Suggestions,
 } from "@/lib/suggest";
-import { formatDollars } from "@/lib/util";
 import AreaList from "./AreaList";
 import ExploreControls from "./ExploreControls";
 import styles from "./explore.module.css";
@@ -61,7 +60,7 @@ async function ExploreLoader({
     suggestions = await suggestAreas({
       city: criteria.city,
       office,
-      mode: criteria.mode,
+      modes: criteria.modes,
       maxMinutes: criteria.maxMinutes,
       rentMax: criteria.rentMax,
       priorities: profile.priorities,
@@ -104,7 +103,7 @@ async function ExploreLoader({
         <Header current="explore" />
         <main className={ui.columnCentered}>
           <h1 className={`${ui.display} reveal`}>
-            Enter where you work and what you can pay to see which areas fit.
+            Find areas that fit your commute and rent
           </h1>
           {problem && (
             <p className={ui.error} role="alert">
@@ -130,7 +129,7 @@ async function ExploreLoader({
       <div className={ui.content}>
         <Header current="explore" />
         <h1 className={`${styles.heading} reveal`}>
-          {heading(criteria, suggestions, cityName, Boolean(office))}
+          {heading(criteria, suggestions!)}
         </h1>
 
         {controls}
@@ -177,7 +176,7 @@ async function ExploreLoader({
             office
               ? {
                   ...office,
-                  radiusM: reachKm(criteria.maxMinutes, criteria.mode) * 1000,
+                  radiusM: reachKm(criteria.maxMinutes, criteria.modes) * 1000,
                 }
               : undefined
           }
@@ -193,7 +192,7 @@ async function ExploreLoader({
               </span>
               <span>
                 <i className={styles.keyReach} /> Roughly {criteria.maxMinutes}{" "}
-                minutes by {MODE_WORDS[criteria.mode]}
+                minutes by {modeWords(criteria.modes)}
               </span>
             </>
           )}
@@ -203,23 +202,9 @@ async function ExploreLoader({
   );
 }
 
-function heading(
-  criteria: Criteria,
-  suggestions: Suggestions | null,
-  cityName: string,
-  hasOffice: boolean,
-): string {
-  if (!suggestions) return "";
-  const limits: string[] = [];
-  if (hasOffice)
-    limits.push(
-      `a ${criteria.maxMinutes}-minute commute by ${MODE_WORDS[criteria.mode]}`,
-    );
-  if (criteria.rentMax)
-    limits.push(`${formatDollars(criteria.rentMax)} a month`);
-  const fit = limits.length ? listWords(limits) : "your limits";
-  if (suggestions.relaxed)
-    return `No ${cityName} area fits ${fit}, so these come closest.`;
-  const count = `${suggestions.fitting} of ${suggestions.total} ${cityName} areas fit ${fit}`;
-  return criteria.strict ? `${count}.` : `${count}; near misses are included.`;
+/** The count, and nothing else: the line under it already lists the criteria. */
+function heading(criteria: Criteria, suggestions: Suggestions): string {
+  if (suggestions.relaxed) return "No area fits, so these come closest";
+  const count = `${suggestions.fitting} of ${suggestions.total} areas fit`;
+  return criteria.strict ? count : `${count}, plus near misses`;
 }

@@ -23,14 +23,39 @@ export function estimateMinutes(km: number, mode: TravelMode): number {
   }
 }
 
-/** The straight-line distance someone could cover in `minutes`, the inverse of `estimateMinutes`. */
-export function reachKm(minutes: number, mode: TravelMode): number {
-  const perKm = { walk: 12.5, bike: 4.2, car: 2.6, transit: 2.6 }[mode];
-  const fixed = { walk: 0, bike: 3, car: 6, transit: 12 }[mode];
-  return Math.max(0.3, (minutes - fixed) / perKm / 1.3);
+/** The quickest of several ways to travel a straight-line distance, and which one it is. */
+export function fastestEstimate(km: number, modes: TravelMode[]): { minutes: number; mode: TravelMode } {
+  return modes
+    .map((mode) => ({ minutes: estimateMinutes(km, mode), mode }))
+    .reduce((best, next) => (next.minutes < best.minutes ? next : best));
 }
 
+/**
+ * The straight-line distance someone could cover in `minutes`, the inverse of
+ * `estimateMinutes`. Given several ways to travel, it is the furthest any of them reaches.
+ */
+export function reachKm(minutes: number, modes: TravelMode | TravelMode[]): number {
+  return Math.max(
+    ...[modes].flat().map((mode) => {
+      const perKm = { walk: 12.5, bike: 4.2, car: 2.6, transit: 2.6 }[mode];
+      const fixed = { walk: 0, bike: 3, car: 6, transit: 12 }[mode];
+      return Math.max(0.3, (minutes - fixed) / perKm / 1.3);
+    }),
+  );
+}
+
+/** The commute by the fastest of the ways the person travels. */
 export async function commute(
+  city: CityId,
+  from: { lat: number; lng: number },
+  to: { lat: number; lng: number },
+  modes: TravelMode[],
+): Promise<CommuteResult> {
+  const trips = await Promise.all(modes.map((mode) => commuteBy(city, from, to, mode)));
+  return trips.reduce((best, next) => (next.minutes < best.minutes ? next : best));
+}
+
+async function commuteBy(
   city: CityId,
   from: { lat: number; lng: number },
   to: { lat: number; lng: number },

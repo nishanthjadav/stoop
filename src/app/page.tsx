@@ -8,7 +8,7 @@ export default function Home() {
     <div className={ui.single}>
       <Header />
       <main className={ui.columnCentered}>
-        <h1 className={`${ui.display} reveal`}>Grade any address on commute, rent, safety, and neighborhood.</h1>
+        <h1 className={`${ui.display} reveal`}>A report card for any address</h1>
         <div className="reveal" style={{ "--i": 2 } as React.CSSProperties}>
           <SearchBar city={DEFAULT_CITY} large />
         </div>
