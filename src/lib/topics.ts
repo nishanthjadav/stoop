@@ -27,6 +27,7 @@ import type { MarketRents } from "./listings/rentcast";
 import type { BikeShare } from "./sources/bikeshare";
 import type { ZipCensus } from "./sources/census-zip";
 import type { FloodZone } from "./sources/flood";
+import type { FoodInspections } from "./sources/food-inspections";
 import type { NoiseBand, TransportNoise } from "./sources/noise-map";
 import type { Walkability } from "./sources/walkability";
 import type { PlaceSummary } from "./sources/overpass";
@@ -501,6 +502,7 @@ export function noiseTopic(
 export interface NeighborhoodExtras {
   bikes?: BikeShare | null;
   walk?: Walkability | null;
+  food?: FoodInspections | null;
 }
 
 export function neighborhoodTopic(
@@ -510,7 +512,7 @@ export function neighborhoodTopic(
   extras: NeighborhoodExtras = {},
 ): Topic {
   if (!summary) return failed("neighborhood");
-  const { bikes, walk } = extras;
+  const { bikes, walk, food: inspections } = extras;
   const { food, supermarket, pharmacy, park, station, laundry } = summary;
   type Near = PlaceSummary["supermarket"];
   const mins = (p: Near) => (p ? walkMinutes(p.distanceM) : null);
@@ -545,6 +547,20 @@ export function neighborhoodTopic(
       label: "Highly rated",
       value: `${rated.highlyRated} of ${rated.sampled}`,
       note: "Of the most popular restaurants nearby, the number rated 4.5 or higher on Google.",
+    });
+  }
+  if (inspections && inspections.inspected >= 5) {
+    const share = inspections.top / inspections.inspected;
+    const city = inspections.cityTopShare;
+    facts.push({
+      label: "Restaurant inspections",
+      value: `${Math.round(share * 100)}% with the best result`,
+      note:
+        `${inspections.top} of ${inspections.inspected} restaurants within ${feet(inspections.radiusM)} ` +
+        `have ${inspections.topLabel} at their latest health inspection (${inspections.periodLabel})` +
+        `${city !== null ? `, against ${Math.round(city * 100)}% across the city` : ""}. ` +
+        `${inspections.poor} have ${inspections.poorLabel}.`,
+      bad: city !== null && share < city - 0.15,
     });
   }
   facts.push(
@@ -585,6 +601,7 @@ export function neighborhoodTopic(
       { name: "OpenStreetMap", url: "https://www.openstreetmap.org" },
       { name: "US Census 2020", url: "https://www.census.gov" },
       ...(rated ? [{ name: "Google Places" }] : []),
+      ...(inspections && inspections.inspected >= 5 ? [inspections.source] : []),
       ...(walk ? [walk.source] : []),
       ...(bikes ? [bikes.source] : []),
     ],

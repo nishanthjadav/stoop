@@ -21,6 +21,7 @@ import { rentForSize } from "./rent-by-size";
 import { bikeShareNear } from "./sources/bikeshare";
 import { censusFor, censusSources } from "./sources/census-zip";
 import { floodZone } from "./sources/flood";
+import { foodInspectionsNear } from "./sources/food-inspections";
 import { transportNoise } from "./sources/noise-map";
 import { walkability } from "./sources/walkability";
 import {
@@ -132,6 +133,12 @@ async function walkabilityFor(lat: number, lng: number) {
   "use cache";
   cacheLife("weeks");
   return walkability(lat, lng);
+}
+
+async function foodInspectionsFor(city: CityId, lat: number, lng: number) {
+  "use cache";
+  cacheLife("days");
+  return foodInspectionsNear(city, lat, lng);
 }
 
 async function ratedFoodFor(lat: number, lng: number) {
@@ -278,6 +285,7 @@ export async function buildReport(
     transport,
     flood,
     walk,
+    inspections,
   ] = await Promise.all([
     settle(crimeFor(geo)),
     settle(noiseFor(geo)),
@@ -309,6 +317,7 @@ export async function buildReport(
     settle(transportNoiseFor(lat, lng)),
     settle(floodFor(lat, lng)),
     settle(walkabilityFor(lat, lng)),
+    settle(foodInspectionsFor(city, lat, lng)),
   ]);
 
   const rentSeries = rentSeriesNear(city, geo.zip, geo.lat, geo.lng);
@@ -328,6 +337,7 @@ export async function buildReport(
       {
         bikes: bikes.ok ? bikes.value : null,
         walk: walk.ok ? walk.value : null,
+        food: inspections.ok ? inspections.value : null,
       },
     ),
     sun.ok ? lightTopic(sun.value, unit) : failed("light"),
