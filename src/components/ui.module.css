@@ -518,6 +518,19 @@
   }
 }
 
+/* A single-column page with the street drawing along its bottom edge. StreetScene goes
+   last inside it and sits behind the header and the content. */
+.street {
+  position: relative;
+  overflow: hidden;
+}
+
+.street > header,
+.street > main {
+  position: relative;
+  z-index: 1;
+}
+
 /* The one large heading on a single-column page. */
 .display {
   font-weight: 500;

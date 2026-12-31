@@ -1,0 +1,253 @@
+/* A quiet street along the bottom edge of a page. The drawing is built as SVG text
+   (src/lib/street-drawing.ts), so the classes inside it are plain names scoped under
+   .scene. */
+
+.scene {
+  --scene-h: clamp(170px, 30vh, 330px);
+  /* One drawing unit, in px. On a short window the drawing keeps its scale and the fade
+     takes more of it, instead of shrinking to a texture. */
+  --u: max(calc(var(--scene-h) / 260), 0.66px);
+  --mid: #d6d9de;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--scene-h);
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1.8s var(--ease);
+}
+
+.scene[data-ready] {
+  opacity: 1;
+}
+
+.scene[data-instant] {
+  transition: none;
+}
+
+.scene[hidden] {
+  display: none;
+}
+
+.track {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: calc(var(--u) * 260);
+  will-change: transform;
+}
+
+.track svg {
+  display: block;
+  height: 100%;
+  width: calc(var(--u) * var(--tw));
+}
+
+/* Everything behind the veil fades up into the page. */
+.veil {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to top,
+    rgba(255, 255, 255, 0) 52%,
+    rgba(255, 255, 255, 0.55) 76%,
+    var(--surface) 99%
+  );
+}
+
+/* The delay is negative and taken from the clock, so the street is at the same place on
+   every page and does not jump when you move between them. */
+.scene[data-live] .track {
+  animation: drift var(--dur) linear infinite;
+  animation-delay: var(--delay, 0s);
+}
+
+.scene[data-paused] .track,
+.scene[data-paused] .fig * {
+  animation-play-state: paused !important;
+}
+
+@keyframes drift {
+  to {
+    transform: translate3d(calc(var(--u) * var(--tile) * -1), 0, 0);
+  }
+}
+
+/* Line work: one weight, three greys. */
+.scene svg * {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.scene :global(.l) {
+  fill: var(--surface);
+  stroke: var(--border);
+}
+
+.scene :global(.d) {
+  fill: none;
+  stroke: var(--line);
+}
+
+.scene :global(.n) {
+  fill: none;
+}
+
+.scene :global(.f) {
+  fill: var(--surface);
+  stroke: var(--line);
+}
+
+.scene :global(.win),
+.scene :global(.s) {
+  fill: none;
+  stroke: var(--mid);
+}
+
+.scene :global(.crown) {
+  fill: var(--surface);
+  fill-opacity: 0.86;
+  stroke: var(--border);
+}
+
+/* A lit window: the one place the street uses colour. */
+.scene :global(.glow) {
+  fill: #c96f14;
+  fill-opacity: 0.25;
+  stroke: none;
+  opacity: 0;
+}
+
+/* Travellers */
+.fig {
+  position: absolute;
+  left: 0;
+  visibility: hidden;
+  will-change: transform;
+  overflow: visible;
+}
+
+.fig * {
+  fill: none;
+  stroke: #b3b7be;
+}
+
+.fig :global(.fill) {
+  fill: var(--surface);
+}
+
+.walker {
+  width: calc(var(--u) * 16);
+  height: calc(var(--u) * 31);
+  bottom: calc(var(--u) * 27.1);
+}
+
+.cyclist {
+  width: calc(var(--u) * 40);
+  height: calc(var(--u) * 38);
+  bottom: calc(var(--u) * 6.8);
+}
+
+.train {
+  width: calc(var(--u) * 327);
+  height: calc(var(--u) * 13);
+  bottom: calc(var(--u) * 191.6);
+}
+
+.train * {
+  stroke: var(--border);
+}
+
+.train :global(.t) {
+  fill: var(--surface);
+}
+
+.cyclist :global(.spoke) {
+  stroke: #d9dce0;
+}
+
+.walker :global(.leg) {
+  transform-origin: 8px 18.5px;
+}
+
+.walker :global(.arm) {
+  transform-origin: 8px 8.6px;
+}
+
+.walker[data-on] :global(.leg) {
+  animation: leg 0.5s ease-in-out infinite alternate;
+}
+
+.walker[data-on] :global(.arm) {
+  animation: arm 0.5s ease-in-out infinite alternate;
+}
+
+.walker[data-on] :global(.b) {
+  animation-direction: alternate-reverse;
+}
+
+@keyframes leg {
+  from {
+    transform: rotate(-26deg);
+  }
+  to {
+    transform: rotate(26deg);
+  }
+}
+
+@keyframes arm {
+  from {
+    transform: rotate(15deg);
+  }
+  to {
+    transform: rotate(-15deg);
+  }
+}
+
+.cyclist[data-on] :global(.spin) {
+  animation: spin 0.56s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* A grade above a roof */
+.chip {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translate(-50%, 0);
+  opacity: 0;
+}
+
+.chip b {
+  font: 500 12px/1 var(--font-mono);
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 5px 7px;
+  white-space: nowrap;
+}
+
+.chip i {
+  width: 1px;
+  height: 9px;
+  background: var(--border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scene {
+    transition: none;
+  }
+}

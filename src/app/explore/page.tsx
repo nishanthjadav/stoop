@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { Header } from "@/components/Header";
 import MapPanel, { type MapPin } from "@/components/MapPanel";
 import PagePending, { FreshSuspense } from "@/components/PagePending";
+import StreetScene from "@/components/StreetScene";
 import ui from "@/components/ui.module.css";
 import { currentUser } from "@/lib/auth";
 import { CITIES } from "@/lib/cities/meta";
@@ -126,7 +127,7 @@ async function ExploreLoader({
   // With no areas there is nothing to plot, so the page is the question on its own.
   if (areas.length === 0) {
     return (
-      <div className={ui.single}>
+      <div className={`${ui.single} ${ui.street}`}>
         <Header current="explore" />
         <main className={ui.columnCentered}>
           <h1 className={`${ui.display} reveal`}>
@@ -147,6 +148,7 @@ async function ExploreLoader({
             {controls}
           </div>
         </main>
+        <StreetScene />
       </div>
     );
   }
