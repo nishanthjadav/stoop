@@ -20,7 +20,14 @@ import { BEDROOM_LABELS } from "./constants";
 import { rentForSize } from "./rent-by-size";
 import { bikeShareNear } from "./sources/bikeshare";
 import { censusFor, censusSources } from "./sources/census-zip";
-import { nearbyPlaces, neighbourBuildings, summarisePlaces } from "./sources/overpass";
+import { floodZone } from "./sources/flood";
+import { transportNoise } from "./sources/noise-map";
+import { walkability } from "./sources/walkability";
+import {
+  nearbyPlaces,
+  neighbourBuildings,
+  summarisePlaces,
+} from "./sources/overpass";
 import { rentSeriesNear } from "./sources/rent";
 import { sunHours } from "./sun";
 import {
@@ -34,7 +41,17 @@ import {
   rentTopic,
   safetyTopic,
 } from "./topics";
-import type { CityId, Facing, Geo, Profile, RentSeries, Report, Topic, TravelMode, UnitSettings } from "./types";
+import type {
+  CityId,
+  Facing,
+  Geo,
+  Profile,
+  RentSeries,
+  Report,
+  Topic,
+  TravelMode,
+  UnitSettings,
+} from "./types";
 
 type GeoResult = { ok: true; geo: Geo } | { ok: false; message: string };
 
@@ -56,7 +73,8 @@ async function geoFor(city: CityId, address: string): Promise<GeoResult> {
     return { ok: true, geo: enriched };
   } catch (error) {
     // "Not found" is an answer worth remembering; anything else should be retried.
-    if (error instanceof GeocodeError) return { ok: false, message: error.message };
+    if (error instanceof GeocodeError)
+      return { ok: false, message: error.message };
     throw error;
   }
 }
@@ -97,13 +115,38 @@ async function bikesFor(city: CityId, lat: number, lng: number) {
   return bikeShareNear(city, lat, lng);
 }
 
+// The three federal map layers change yearly at most.
+async function transportNoiseFor(lat: number, lng: number) {
+  "use cache";
+  cacheLife("weeks");
+  return transportNoise(lat, lng);
+}
+
+async function floodFor(lat: number, lng: number) {
+  "use cache";
+  cacheLife("weeks");
+  return floodZone(lat, lng);
+}
+
+async function walkabilityFor(lat: number, lng: number) {
+  "use cache";
+  cacheLife("weeks");
+  return walkability(lat, lng);
+}
+
 async function ratedFoodFor(lat: number, lng: number) {
   "use cache";
   cacheLife("weeks");
   return ratedFoodNearby(lat, lng);
 }
 
-async function sunFor(city: CityId, lat: number, lng: number, floor: number, facing: Facing) {
+async function sunFor(
+  city: CityId,
+  lat: number,
+  lng: number,
+  floor: number,
+  facing: Facing,
+) {
   "use cache";
   cacheLife("weeks");
   const buildings = await neighbourBuildings(lat, lng);
@@ -128,7 +171,12 @@ async function commuteFor(
 ) {
   "use cache";
   cacheLife("days");
-  return commute(city, { lat: fromLat, lng: fromLng }, { lat: toLat, lng: toLng }, modes);
+  return commute(
+    city,
+    { lat: fromLat, lng: fromLng },
+    { lat: toLat, lng: toLng },
+    modes,
+  );
 }
 
 type Settled<T> = { ok: true; value: T } | { ok: false };
@@ -139,7 +187,10 @@ const SOURCE_DEADLINE_MS = 18_000;
 function withDeadline<T>(promise: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
   const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("took longer than 18 seconds")), SOURCE_DEADLINE_MS);
+    timer = setTimeout(
+      () => reject(new Error("took longer than 18 seconds")),
+      SOURCE_DEADLINE_MS,
+    );
   });
   // The slow request keeps running and is cached when it finishes, so a reload gets it.
   return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
@@ -159,7 +210,11 @@ async function settle<T>(promise: Promise<T>): Promise<Settled<T>> {
 const round5 = (n: number) => Math.round(n * 1e5) / 1e5;
 
 /** The estimated asking rent for the wanted home size in the ZIP code a rent series is for. */
-function sizedEstimate(city: CityId, series: RentSeries | null, bedrooms: number) {
+function sizedEstimate(
+  city: CityId,
+  series: RentSeries | null,
+  bedrooms: number,
+) {
   const typical = series?.rent.at(-1)?.[1];
   if (!series || !typical) return null;
   const sized = rentForSize(city, series.zip, typical, bedrooms);
@@ -184,7 +239,8 @@ function censusNote(zip: string) {
   };
 }
 
-export type ReportResult = { ok: true; report: Report } | { ok: false; message: string };
+export type ReportResult =
+  { ok: true; report: Report } | { ok: false; message: string };
 
 export async function buildReport(
   city: CityId,
@@ -196,7 +252,11 @@ export async function buildReport(
   try {
     located = await geoFor(city, address.trim());
   } catch {
-    return { ok: false, message: "The address lookup service isn't responding. Try again in a minute." };
+    return {
+      ok: false,
+      message:
+        "The address lookup service isn't responding. Try again in a minute.",
+    };
   }
   if (!located.ok) return located;
   const geo = located.geo;
@@ -204,21 +264,51 @@ export async function buildReport(
   const lng = round5(geo.lng);
   const hasOffice = profile.officeLat !== null && profile.officeLng !== null;
 
-  const [crime, noise, building, construction, places, rated, sun, trip, bikes, market] = await Promise.all([
+  const [
+    crime,
+    noise,
+    building,
+    construction,
+    places,
+    rated,
+    sun,
+    trip,
+    bikes,
+    market,
+    transport,
+    flood,
+    walk,
+  ] = await Promise.all([
     settle(crimeFor(geo)),
     settle(noiseFor(geo)),
     settle(buildingFor(geo)),
     settle(constructionFor(geo)),
     settle(placesFor(lat, lng)),
     settle(serverKey() ? ratedFoodFor(lat, lng) : Promise.resolve(null)),
-    settle(unit.floor && unit.facing ? sunFor(city, lat, lng, unit.floor, unit.facing) : Promise.resolve(null)),
+    settle(
+      unit.floor && unit.facing
+        ? sunFor(city, lat, lng, unit.floor, unit.facing)
+        : Promise.resolve(null),
+    ),
     settle(
       hasOffice
-        ? commuteFor(city, lat, lng, profile.officeLat!, profile.officeLng!, profile.travelModes)
+        ? commuteFor(
+            city,
+            lat,
+            lng,
+            profile.officeLat!,
+            profile.officeLng!,
+            profile.travelModes,
+          )
         : Promise.resolve(null),
     ),
     settle(bikesFor(city, lat, lng)),
-    settle(marketEnabled() && geo.zip ? marketRents(geo.zip) : Promise.resolve(null)),
+    settle(
+      marketEnabled() && geo.zip ? marketRents(geo.zip) : Promise.resolve(null),
+    ),
+    settle(transportNoiseFor(lat, lng)),
+    settle(floodFor(lat, lng)),
+    settle(walkabilityFor(lat, lng)),
   ]);
 
   const rentSeries = rentSeriesNear(city, geo.zip, geo.lat, geo.lng);
@@ -231,12 +321,27 @@ export async function buildReport(
       census: rentSeries ? censusNote(rentSeries.zip) : null,
     }),
     crime.ok ? safetyTopic(crime.value, geo) : failed("safety"),
-    neighborhoodTopic(geo, nearby ? summarisePlaces(nearby.places) : null, rated.ok ? rated.value : null, {
-      bikes: bikes.ok ? bikes.value : null,
-    }),
+    neighborhoodTopic(
+      geo,
+      nearby ? summarisePlaces(nearby.places) : null,
+      rated.ok ? rated.value : null,
+      {
+        bikes: bikes.ok ? bikes.value : null,
+        walk: walk.ok ? walk.value : null,
+      },
+    ),
     sun.ok ? lightTopic(sun.value, unit) : failed("light"),
-    noise.ok ? noiseTopic(noise.value, nearby, geo) : failed("noise"),
-    building.ok ? buildingTopic(building.value, geo) : failed("building"),
+    noise.ok
+      ? noiseTopic(
+          noise.value,
+          nearby,
+          geo,
+          transport.ok ? transport.value : null,
+        )
+      : failed("noise"),
+    building.ok
+      ? buildingTopic(building.value, geo, flood.ok ? flood.value : null)
+      : failed("building"),
     construction.ok ? comingTopic(construction.value, geo) : failed("coming"),
   ];
 
@@ -248,11 +353,18 @@ export async function buildReport(
       verdict: verdict(topics),
       topics,
       map: {
-        stations: nearby ? nearby.places.filter((p) => p.kind === "station").slice(0, 12) : [],
-        food: nearby
-          ? nearby.places.filter((p) => p.kind === "restaurant" || p.kind === "cafe").slice(0, 80)
+        stations: nearby
+          ? nearby.places.filter((p) => p.kind === "station").slice(0, 12)
           : [],
-        projects: construction.ok && construction.value ? construction.value.projects : [],
+        food: nearby
+          ? nearby.places
+              .filter((p) => p.kind === "restaurant" || p.kind === "cafe")
+              .slice(0, 80)
+          : [],
+        projects:
+          construction.ok && construction.value
+            ? construction.value.projects
+            : [],
       },
       rentSeries,
       unit,

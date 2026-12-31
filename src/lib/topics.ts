@@ -26,6 +26,9 @@ import { BEDROOM_LABELS } from "./constants";
 import type { MarketRents } from "./listings/rentcast";
 import type { BikeShare } from "./sources/bikeshare";
 import type { ZipCensus } from "./sources/census-zip";
+import type { FloodZone } from "./sources/flood";
+import type { NoiseBand, TransportNoise } from "./sources/noise-map";
+import type { Walkability } from "./sources/walkability";
 import type { PlaceSummary } from "./sources/overpass";
 
 const SQ_M_PER_SQ_MI = 2_589_988;
@@ -128,11 +131,11 @@ export function commuteTopic(commute: CommuteResult | null, profile: Profile): T
     facts.push({
       label: "How this was worked out",
       value: "Estimate",
-      note: "Based on straight-line distance. Add a Google Maps key for real routes and timetables.",
+      note: "Based on straight-line distance, not a real route or timetable.",
     });
   }
   return graded("commute", score, `${commute.minutes} min`, `to your office ${how}`, facts, [
-    { name: commute.routed ? "Google Routes" : "Stoop estimate from distance" },
+    commute.source ?? { name: commute.routed ? "Google Routes" : "Stoop estimate from distance" },
   ]);
 }
 
@@ -391,20 +394,86 @@ export function safetyTopic(crime: CrimeStats | null, geo: Geo): Topic {
   );
 }
 
-export function noiseTopic(noise: NoiseStats | null, places: NearbyPlaces | null, geo: Geo): Topic {
+/** A band from the transport noise map in words. Null means quieter than the map records. */
+function bandText(band: NoiseBand | null, floorDb: number): string {
+  if (!band) return `Under ${floorDb} dB`;
+  return band.maxDb === null ? `${band.minDb} dB or more` : `${band.minDb} to ${band.maxDb} dB`;
+}
+
+/**
+ * A score for modelled transport noise, averaged over 24 hours. Health guidance puts the
+ * start of harm from road noise in the low 50s, and 65 to 70 is beside a main road.
+ */
+function transportNoiseScore(band: NoiseBand | null): number {
+  if (!band) return 92;
+  if (band.minDb < 50) return 84;
+  if (band.minDb < 55) return 74;
+  if (band.minDb < 60) return 62;
+  if (band.minDb < 70) return 45;
+  return band.minDb < 80 ? 25 : 10;
+}
+
+function transportNoiseFact(transport: TransportNoise): Fact {
+  const parts: [string, NoiseBand | null][] = [
+    ["road traffic", transport.road],
+    ["aircraft", transport.aviation],
+    ["trains", transport.rail],
+  ];
+  const loudest = parts.filter(([, band]) => band).sort((a, b) => b[1]!.minDb - a[1]!.minDb)[0];
+  return {
+    label: "Traffic, rail, and aircraft noise",
+    value: bandText(transport.combined, transport.floorDb),
+    note:
+      `Modelled 24-hour average for ${transport.year}, from the US DOT noise map` +
+      `${loudest ? `, mostly ${loudest[0]}` : ""}. A rough guide for a single address.`,
+    bad: (transport.combined?.minDb ?? 0) >= 60,
+  };
+}
+
+export function noiseTopic(
+  noise: NoiseStats | null,
+  places: NearbyPlaces | null,
+  geo: Geo,
+  transport: TransportNoise | null = null,
+): Topic {
+  const barsNear = places ? places.places.filter((p) => p.kind === "bar" && p.distanceM <= 150).length : 0;
+  const barsFact: Fact | null = places
+    ? {
+        label: "Bars and clubs within 500 feet",
+        value: String(barsNear),
+        note: barsNear > 0 ? "Late-night venues this close often mean noise after midnight." : undefined,
+        bad: barsNear >= 2,
+      }
+    : null;
+  const osm = { name: "OpenStreetMap", url: "https://www.openstreetmap.org" };
   if (!noise) {
-    return ungraded(
+    if (!transport) {
+      return ungraded(
+        "noise",
+        "unavailable",
+        `${CITIES[geo.city].name} doesn't publish noise complaints in enough detail to grade one block.`,
+      );
+    }
+    // No usable complaint data: grade on the modelled noise from roads, trains, and aircraft.
+    const level = bandText(transport.combined, transport.floorDb);
+    return graded(
       "noise",
-      "unavailable",
-      `${CITIES[geo.city].name} doesn't publish noise complaints in enough detail to grade one block.`,
+      transportNoiseScore(transport.combined) - Math.min(10, barsNear * 3),
+      level.replace(" to ", "–").replace(" dB", ""),
+      `dB of traffic, rail, and aircraft noise on a 24-hour average; ${CITIES[geo.city].name} publishes no usable complaint data`,
+      barsFact ? [transportNoiseFact(transport), barsFact] : [transportNoiseFact(transport)],
+      places ? [transport.source, osm] : [transport.source],
+      `${level} of transport noise`,
     );
   }
   const meta = CITIES[geo.city];
   const localRate = noise.nearby / residentsWithin(geo, noise.radiusM);
   const cityRate = noise.cityTotal / meta.population;
   const ratio = cityRate > 0 ? localRate / cityRate : 1;
-  const bars = places ? places.places.filter((p) => p.kind === "bar" && p.distanceM <= 150).length : 0;
-  const score = ratioScore(ratio, 30, 78) - Math.min(10, bars * 3);
+  const complaintScore = ratioScore(ratio, 30, 78);
+  // Complaints say how neighbours behave; the noise map says what the street itself sounds like.
+  const blended = transport ? complaintScore * 0.65 + transportNoiseScore(transport.combined) * 0.35 : complaintScore;
+  const score = blended - Math.min(10, barsNear * 3);
   const comparison =
     Math.abs(ratio - 1) < 0.1
       ? "about the city rate"
@@ -415,21 +484,15 @@ export function noiseTopic(noise: NoiseStats | null, places: NearbyPlaces | null
     { label: `Complaints within ${feet(noise.radiusM)}`, value: formatInt(noise.nearby), note: `In ${noise.periodLabel}.` },
     ...noise.categories.slice(0, 4).map((c) => ({ label: c.label, value: formatInt(c.count) })),
   ];
-  if (places) {
-    facts.push({
-      label: "Bars and clubs within 500 feet",
-      value: String(bars),
-      note: bars > 0 ? "Late-night venues this close often mean noise after midnight." : undefined,
-      bad: bars >= 2,
-    });
-  }
+  if (transport) facts.push(transportNoiseFact(transport));
+  if (barsFact) facts.push(barsFact);
   return graded(
     "noise",
     score,
     formatInt(noise.nearby),
     `${noise.nearby === 1 ? "complaint" : "complaints"} nearby in ${noise.periodLabel}, ${comparison}`,
     facts,
-    places ? [noise.source, { name: "OpenStreetMap", url: "https://www.openstreetmap.org" }] : [noise.source],
+    [noise.source, ...(transport ? [transport.source] : []), ...(places ? [osm] : [])],
     plural(noise.nearby, "noise complaint"),
   );
 }
@@ -437,6 +500,7 @@ export function noiseTopic(noise: NoiseStats | null, places: NearbyPlaces | null
 /** Optional findings that add facts to the neighborhood topic when their source answered. */
 export interface NeighborhoodExtras {
   bikes?: BikeShare | null;
+  walk?: Walkability | null;
 }
 
 export function neighborhoodTopic(
@@ -446,7 +510,7 @@ export function neighborhoodTopic(
   extras: NeighborhoodExtras = {},
 ): Topic {
   if (!summary) return failed("neighborhood");
-  const { bikes } = extras;
+  const { bikes, walk } = extras;
   const { food, supermarket, pharmacy, park, station, laundry } = summary;
   type Near = PlaceSummary["supermarket"];
   const mins = (p: Near) => (p ? walkMinutes(p.distanceM) : null);
@@ -490,6 +554,13 @@ export function neighborhoodTopic(
     { label: "Rail or subway", value: away(station, "None within a 10-minute walk"), bad: !station },
   );
   if (laundry) facts.push({ label: "Laundromat", value: away(laundry, "") });
+  if (walk) {
+    facts.push({
+      label: "Walkability",
+      value: `${walk.index.toFixed(1)} of 20`,
+      note: `${walk.label} on the EPA's national index, which weighs street layout, transit, and the mix of homes and jobs (${walk.year}).`,
+    });
+  }
   if (bikes) {
     facts.push({
       label: `${bikes.system} bike share`,
@@ -514,6 +585,7 @@ export function neighborhoodTopic(
       { name: "OpenStreetMap", url: "https://www.openstreetmap.org" },
       { name: "US Census 2020", url: "https://www.census.gov" },
       ...(rated ? [{ name: "Google Places" }] : []),
+      ...(walk ? [walk.source] : []),
       ...(bikes ? [bikes.source] : []),
     ],
     plural(food, "place to eat", "places to eat"),
@@ -552,7 +624,14 @@ export function lightTopic(sun: SunHours | null, unit: UnitSettings): Topic {
   );
 }
 
-export function buildingTopic(facts: BuildingFacts | null, geo: Geo): Topic {
+const FLOOD_WORDS: Record<FloodZone["risk"], string> = {
+  high: "In the floodplain FEMA gives a 1% chance of flooding each year",
+  moderate: "In the area FEMA gives a 0.2% chance of flooding each year",
+  minimal: "Outside FEMA's mapped floodplains",
+  undetermined: "FEMA has not studied the flood hazard here",
+};
+
+export function buildingTopic(facts: BuildingFacts | null, geo: Geo, flood: FloodZone | null = null): Topic {
   if (!facts) return ungraded("building", "unavailable", `${CITIES[geo.city].name} doesn't publish building records Stoop can read.`);
   const known = facts.openIssues !== null;
   if (!known && facts.yearBuilt === null && facts.notes.every((n) => !n.bad)) {
@@ -568,6 +647,7 @@ export function buildingTopic(facts: BuildingFacts | null, geo: Geo): Topic {
   const perHome = open / Math.max(facts.units ?? 4, 1);
   let score = 92 - Math.min(45, perHome * 30) - Math.min(25, serious * 2.5);
   score -= Math.min(18, facts.notes.filter((n) => n.bad).length * 6);
+  if (flood) score -= flood.risk === "high" ? 10 : flood.risk === "moderate" ? 3 : 0;
 
   const singular = facts.issueLabel.replace(/s$/, "");
   const issueWords = open === 1 ? singular : facts.issueLabel;
@@ -597,7 +677,23 @@ export function buildingTopic(facts: BuildingFacts | null, geo: Geo): Topic {
   if (facts.floors) rows.push({ label: "Floors", value: String(facts.floors) });
   if (facts.units) rows.push({ label: "Homes", value: formatInt(facts.units) });
   if (facts.owner) rows.push({ label: "Owner on record", value: facts.owner });
-  return graded("building", score, headline, detailParts.join(", ") || "from city records", rows, facts.sources, summary);
+  if (flood) {
+    rows.push({
+      label: "Flood zone",
+      value: FLOOD_WORDS[flood.risk],
+      note: `FEMA zone ${flood.zone}. Lenders require flood insurance in the 1% floodplain, and ground floors there flood first.`,
+      bad: flood.risk === "high",
+    });
+  }
+  return graded(
+    "building",
+    score,
+    headline,
+    detailParts.join(", ") || "from city records",
+    rows,
+    flood ? [...facts.sources, flood.source] : facts.sources,
+    summary,
+  );
 }
 
 export function comingTopic(construction: ConstructionStats | null, geo: Geo): Topic {

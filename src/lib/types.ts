@@ -175,6 +175,8 @@ export interface CommuteResult {
   routed: boolean;
   /** Short description such as "Q train, no transfer" when routed. */
   summary: string | null;
+  /** The routing service that worked it out, when one did. */
+  source?: Source;
   distanceKm: number;
 }
 

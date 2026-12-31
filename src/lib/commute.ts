@@ -1,9 +1,23 @@
-// Door-to-door travel time from an address to the user's office.
-// With a Google key this is a real route; without one it is an estimate from distance.
+// Door-to-door travel time from an address to the user's office. In order of preference:
+//   1. Google Routes, when GOOGLE_MAPS_SERVER_KEY is set.
+//   2. Transitous (free, no key), when ROUTING_CONTACT is set: real timetables for transit,
+//      and real routes for walking and cycling. Its terms ask every project to say how to
+//      reach it, so it stays off until that is filled in. Its driving times ignore traffic,
+//      so driving keeps the estimate.
+//   3. An estimate from straight-line distance.
 
 import { routeCommute } from "./sources/google";
+import { routeTrip } from "./sources/routing";
 import type { CityId, CommuteResult, TravelMode } from "./types";
 import { distanceM } from "./util";
+
+/** Credit for Transitous, which asks for a link to its list of timetable sources. */
+export const TRANSITOUS = { name: "Transitous", url: "https://transitous.org/sources/" };
+
+/** Whether real routes from Transitous may be asked for (see the note at the top of this file). */
+export function freeRoutingEnabled(): boolean {
+  return Boolean(process.env.ROUTING_CONTACT);
+}
 
 /**
  * Rough door-to-door minutes for a straight-line distance. Streets add about 30% to the
@@ -64,9 +78,17 @@ async function commuteBy(
   const km = distanceM(from.lat, from.lng, to.lat, to.lng) / 1000;
   try {
     const routed = await routeCommute(city, from, to, mode);
-    if (routed) return routed;
+    if (routed) return { ...routed, source: { name: "Google Routes" } };
   } catch {
-    // Fall through to the estimate if the routing service fails.
+    // Fall through to the next way of working it out if the routing service fails.
+  }
+  if (freeRoutingEnabled() && mode !== "car") {
+    try {
+      const routed = await routeTrip(city, from, to, mode, new Date());
+      if (routed) return { ...routed, source: TRANSITOUS };
+    } catch {
+      // Fall through to the estimate.
+    }
   }
   return {
     minutes: estimateMinutes(km, mode),
