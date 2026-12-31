@@ -42,7 +42,7 @@ Copy `.env.example` to `.env.local`. Everything is optional.
 | `GOOGLE_MAPS_SERVER_KEY` | Travel times with traffic, and restaurant ratings |
 | `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY` | The street photo and the 3D view from the window |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Sign-in links sent by email |
-| `DATABASE_URL`, `DATABASE_AUTH_TOKEN` | A hosted accounts database (defaults to the local file `stoop.db`) |
+| `DATABASE_URL` | A hosted accounts database: Postgres (Neon) or Turso. Defaults to the local file `stoop.db` |
 | `APP_URL` | The site's public address, for sign-in links |
 | `SOCRATA_APP_TOKEN` | A higher rate limit on three of the city data portals |
 
@@ -50,7 +50,7 @@ Google travel times, restaurant ratings, the 3D window view, and the start of Go
 
 ## Deploying to Vercel
 
-Vercel has no writable disk, so set `DATABASE_URL` and `DATABASE_AUTH_TOKEN` to a free [Turso](https://turso.tech) database. Set `APP_URL`, the email settings, and add the deployed callback address to the Google OAuth client.
+Vercel has no writable disk, so accounts need a hosted database. In the Vercel project, open Storage, create a Neon Postgres database, and connect it: that sets `DATABASE_URL`, and Stoop creates its tables on first use. Then set `APP_URL`, copy the other settings you use from `.env.local`, and add `https://your-site/sign-in/google/callback` to the Google OAuth client's redirect URIs.
 
 ## Code
 

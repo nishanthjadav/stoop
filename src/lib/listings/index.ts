@@ -63,8 +63,9 @@ export async function spendRequest(service: string, limit: number, keepBack = 0)
   const month = new Date().toISOString().slice(0, 7);
   // One statement, so two searches at once cannot both take the last request.
   const rows = await query(
-    `INSERT INTO api_usage (service, month, calls) SELECT ?, ?, 1 WHERE ? > 0
-       ON CONFLICT (service, month) DO UPDATE SET calls = calls + 1 WHERE calls < ?
+    `INSERT INTO api_usage (service, month, calls)
+       SELECT CAST(? AS TEXT), CAST(? AS TEXT), 1 WHERE CAST(? AS INTEGER) > 0
+       ON CONFLICT (service, month) DO UPDATE SET calls = api_usage.calls + 1 WHERE api_usage.calls < ?
        RETURNING calls`,
     [service, month, ceiling, ceiling],
   );

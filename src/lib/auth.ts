@@ -54,7 +54,7 @@ export async function signInWithToken(token: string): Promise<boolean> {
  * the email is proven to belong to whoever is asking: after a sign-in link or Google.
  */
 export async function signInWithEmail(email: string): Promise<void> {
-  await query("INSERT OR IGNORE INTO users (id, email, created_at) VALUES (?, ?, ?)", [
+  await query("INSERT INTO users (id, email, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", [
     randomUUID(),
     email,
     new Date().toISOString(),
