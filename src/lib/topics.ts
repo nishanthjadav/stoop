@@ -22,6 +22,7 @@ import type {
 } from "./types";
 import { clamp, formatDollars, formatInt, monthYear, plural, walkMinutes } from "./util";
 import type { RatedFood } from "./sources/google";
+import type { BikeShare } from "./sources/bikeshare";
 import type { PlaceSummary } from "./sources/overpass";
 
 const SQ_M_PER_SQ_MI = 2_589_988;
@@ -334,8 +335,19 @@ export function noiseTopic(noise: NoiseStats | null, places: NearbyPlaces | null
   );
 }
 
-export function neighborhoodTopic(geo: Geo, summary: PlaceSummary | null, rated: RatedFood | null): Topic {
+/** Optional findings that add facts to the neighborhood topic when their source answered. */
+export interface NeighborhoodExtras {
+  bikes?: BikeShare | null;
+}
+
+export function neighborhoodTopic(
+  geo: Geo,
+  summary: PlaceSummary | null,
+  rated: RatedFood | null,
+  extras: NeighborhoodExtras = {},
+): Topic {
   if (!summary) return failed("neighborhood");
+  const { bikes } = extras;
   const { food, supermarket, pharmacy, park, station, laundry } = summary;
   type Near = PlaceSummary["supermarket"];
   const mins = (p: Near) => (p ? walkMinutes(p.distanceM) : null);
@@ -379,6 +391,17 @@ export function neighborhoodTopic(geo: Geo, summary: PlaceSummary | null, rated:
     { label: "Rail or subway", value: away(station, "None within a 10-minute walk"), bad: !station },
   );
   if (laundry) facts.push({ label: "Laundromat", value: away(laundry, "") });
+  if (bikes) {
+    facts.push({
+      label: `${bikes.system} bike share`,
+      value:
+        bikes.nearestM === null ? "No dock within a mile" : `Nearest dock ${walkMinutes(bikes.nearestM)} min walk`,
+      note:
+        bikes.nearestM === null
+          ? undefined
+          : `${bikes.nearestName}. ${plural(bikes.nearby, "dock")} within a 5-minute walk.`,
+    });
+  }
 
   const detailParts = [`${food === 1 ? "place" : "places"} to eat within a 10-minute walk`];
   if (supermarket) detailParts.push(`supermarket ${mins(supermarket)} min away`);
@@ -392,6 +415,7 @@ export function neighborhoodTopic(geo: Geo, summary: PlaceSummary | null, rated:
       { name: "OpenStreetMap", url: "https://www.openstreetmap.org" },
       { name: "US Census 2020", url: "https://www.census.gov" },
       ...(rated ? [{ name: "Google Places" }] : []),
+      ...(bikes ? [bikes.source] : []),
     ],
     plural(food, "place to eat", "places to eat"),
   );

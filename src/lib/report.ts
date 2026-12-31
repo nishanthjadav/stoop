@@ -15,6 +15,7 @@ import { commute } from "./commute";
 import { overallScore, verdict } from "./scoring";
 import { GeocodeError, geocode } from "./sources/geocode";
 import { ratedFoodNearby, serverKey } from "./sources/google";
+import { bikeShareNear } from "./sources/bikeshare";
 import { nearbyPlaces, neighbourBuildings, summarisePlaces } from "./sources/overpass";
 import { rentSeriesNear } from "./sources/rent";
 import { sunHours } from "./sun";
@@ -84,6 +85,12 @@ async function placesFor(lat: number, lng: number) {
   "use cache";
   cacheLife("weeks");
   return nearbyPlaces(lat, lng);
+}
+
+async function bikesFor(city: CityId, lat: number, lng: number) {
+  "use cache";
+  cacheLife("days");
+  return bikeShareNear(city, lat, lng);
 }
 
 async function ratedFoodFor(lat: number, lng: number) {
@@ -167,7 +174,7 @@ export async function buildReport(
   const lng = round5(geo.lng);
   const hasOffice = profile.officeLat !== null && profile.officeLng !== null;
 
-  const [crime, noise, building, construction, places, rated, sun, trip] = await Promise.all([
+  const [crime, noise, building, construction, places, rated, sun, trip, bikes] = await Promise.all([
     settle(crimeFor(geo)),
     settle(noiseFor(geo)),
     settle(buildingFor(geo)),
@@ -180,6 +187,7 @@ export async function buildReport(
         ? commuteFor(city, lat, lng, profile.officeLat!, profile.officeLng!, profile.travelModes)
         : Promise.resolve(null),
     ),
+    settle(bikesFor(city, lat, lng)),
   ]);
 
   const rentSeries = rentSeriesNear(city, geo.zip, geo.lat, geo.lng);
@@ -188,7 +196,9 @@ export async function buildReport(
     trip.ok ? commuteTopic(trip.value, profile) : failed("commute"),
     rentTopic(rentSeries, geo, profile, unit),
     crime.ok ? safetyTopic(crime.value, geo) : failed("safety"),
-    neighborhoodTopic(geo, nearby ? summarisePlaces(nearby.places) : null, rated.ok ? rated.value : null),
+    neighborhoodTopic(geo, nearby ? summarisePlaces(nearby.places) : null, rated.ok ? rated.value : null, {
+      bikes: bikes.ok ? bikes.value : null,
+    }),
     sun.ok ? lightTopic(sun.value, unit) : failed("light"),
     noise.ok ? noiseTopic(noise.value, nearby, geo) : failed("noise"),
     building.ok ? buildingTopic(building.value, geo) : failed("building"),
