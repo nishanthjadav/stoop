@@ -1,10 +1,11 @@
-# Keeps data/rent.json current.
+# Keeps data/rent.json and data/streets.json current.
 #
 # Every other figure in Stoop is fetched live from a public API when a report is opened.
 # Zillow's rent and home-value figures are the exception: they are published as large
 # nationwide files once a month (around the 16th), so this job rebuilds the trimmed copy
 # and commits it. On Vercel, that commit triggers a new deployment with the fresh figures.
-name: Refresh rent data
+# The street names used to complete addresses (from OpenStreetMap) are refreshed in the same run.
+name: Refresh bundled data
 
 on:
   schedule:
@@ -24,14 +25,17 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/fetch-rent.mjs
-      - name: Commit if the figures changed
+      # A failed street refresh keeps the old list rather than failing the rent update.
+      - run: node scripts/fetch-streets.mjs
+        continue-on-error: true
+      - name: Commit if anything changed
         run: |
-          if git diff --quiet -- data/rent.json; then
-            echo "Rent data is already current."
+          if git diff --quiet -- data/rent.json data/streets.json; then
+            echo "Bundled data is already current."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/rent.json
-          git commit -m "Refresh Zillow rent and home-value data"
+          git add data/rent.json data/streets.json
+          git commit -m "Refresh Zillow rent data and street names"
           git push

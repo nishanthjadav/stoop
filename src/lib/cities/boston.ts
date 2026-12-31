@@ -295,7 +295,7 @@ async function crime(geo: Geo, radiusM: number = CRIME_RADIUS_M): Promise<CrimeS
 
 // Every case type in the old 311 system that is a noise complaint, with the label shown for it.
 const NOISE_TYPES: Record<string, string> = {
-  "Loud Parties/Music/People": "Loud parties, music or people",
+  "Loud Parties/Music/People": "Loud parties, music, or people",
   "Automotive Noise Disturbance": "Vehicles",
   "Work Hours-Loud Noise Complaints": "Loud work outside permitted hours",
   "Animal Noise Disturbances": "Animals",

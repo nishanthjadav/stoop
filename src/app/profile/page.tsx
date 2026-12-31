@@ -30,8 +30,10 @@ function Loading() {
           Stoop
         </Link>
       </div>
-      <div className={ui.skeleton} style={{ height: 80, width: "80%" }} />
-      <div className={ui.skeleton} style={{ height: 420 }} />
+      <div className={ui.column}>
+        <div className={ui.skeleton} style={{ height: 80, width: "80%" }} />
+        <div className={ui.skeleton} style={{ height: 420 }} />
+      </div>
     </div>
   );
 }
@@ -39,70 +41,91 @@ function Loading() {
 async function ProfileLoader() {
   const user = await currentUser();
   if (!user) redirect("/sign-in");
-  const [profile, saved] = await Promise.all([getProfile(user.id), listSaved(user.id)]);
+  const [profile, saved] = await Promise.all([
+    getProfile(user.id),
+    listSaved(user.id),
+  ]);
 
   return (
     <div className={ui.single}>
       <Header current="profile" />
-      <h1 className={`${styles.heading} reveal`}>Your office, budget and priorities shape every score.</h1>
+      <main className={ui.column}>
+        <h1 className={`${styles.heading} reveal`}>
+          Your office, budget, and priorities shape every score.
+        </h1>
 
-      <div className="reveal" style={{ "--i": 2 } as React.CSSProperties}>
-        {/* Keyed on the saved values so the form is rebuilt, not left showing stale choices, when they change. */}
-        <ProfileForm key={JSON.stringify(profile)} profile={profile} />
-      </div>
-
-      <section className={styles.section}>
-        <h2 className={styles.sectionTitle}>Saved addresses</h2>
-        <div className={styles.sectionBody}>
-          {saved.length === 0 ? (
-            <p className={ui.muted}>Nothing saved yet. Open a report and choose “Save address”.</p>
-          ) : (
-            <ul className={styles.savedList}>
-              {saved.map((entry) => (
-                <li key={entry.id} className={styles.savedRow}>
-                  <Link
-                    href={reportHref(entry.city, entry.address, {
-                      floor: entry.floor,
-                      facing: entry.facing,
-                      askingRent: entry.askingRent,
-                    })}
-                    className={styles.savedLink}
-                  >
-                    <span>
-                      <span className={styles.savedName}>{entry.label}</span>
-                      <span className={ui.small}> · {CITIES[entry.city].name}</span>
-                    </span>
-                    <span className={styles.savedScore}>{entry.score ?? "–"}</span>
-                  </Link>
-                  <form action={removeSavedAction}>
-                    <input type="hidden" name="id" value={entry.id} />
-                    <button type="submit" className={styles.remove} aria-label={`Remove ${entry.label}`}>
-                      Remove
-                    </button>
-                  </form>
-                </li>
-              ))}
-            </ul>
-          )}
-          {saved.length >= 2 && (
-            <Link href={compareHref(saved[0], saved[1])} className={styles.link}>
-              Compare the two most recent
-            </Link>
-          )}
+        <div className="reveal" style={{ "--i": 2 } as React.CSSProperties}>
+          {/* Keyed on the saved values so the form is rebuilt, not left showing stale choices, when they change. */}
+          <ProfileForm key={JSON.stringify(profile)} profile={profile} />
         </div>
-      </section>
 
-      <section className={styles.section}>
-        <h2 className={styles.sectionTitle}>Account</h2>
-        <div className={styles.sectionBody}>
-          <p>{user.email}</p>
-          <form action={signOutAction}>
-            <button type="submit" className={ui.buttonSmall}>
-              Sign out
-            </button>
-          </form>
-        </div>
-      </section>
+        <section className={styles.section}>
+          <h2 className={styles.sectionTitle}>Saved addresses</h2>
+          <div className={styles.sectionBody}>
+            {saved.length === 0 ? (
+              <p className={ui.muted}>
+                Nothing saved yet. Open a report and choose “Save address”.
+              </p>
+            ) : (
+              <ul className={styles.savedList}>
+                {saved.map((entry) => (
+                  <li key={entry.id} className={styles.savedRow}>
+                    <Link
+                      href={reportHref(entry.city, entry.address, {
+                        floor: entry.floor,
+                        facing: entry.facing,
+                        askingRent: entry.askingRent,
+                      })}
+                      className={styles.savedLink}
+                    >
+                      <span>
+                        <span className={styles.savedName}>{entry.label}</span>
+                        <span className={ui.small}>
+                          {" "}
+                          · {CITIES[entry.city].name}
+                        </span>
+                      </span>
+                      <span className={styles.savedScore}>
+                        {entry.score ?? "–"}
+                      </span>
+                    </Link>
+                    <form action={removeSavedAction}>
+                      <input type="hidden" name="id" value={entry.id} />
+                      <button
+                        type="submit"
+                        className={styles.remove}
+                        aria-label={`Remove ${entry.label}`}
+                      >
+                        Remove
+                      </button>
+                    </form>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {saved.length >= 2 && (
+              <Link
+                href={compareHref(saved[0], saved[1])}
+                className={styles.link}
+              >
+                Compare the two most recent
+              </Link>
+            )}
+          </div>
+        </section>
+
+        <section className={styles.section}>
+          <h2 className={styles.sectionTitle}>Account</h2>
+          <div className={styles.sectionBody}>
+            <p>{user.email}</p>
+            <form action={signOutAction}>
+              <button type="submit" className={ui.buttonSmall}>
+                Sign out
+              </button>
+            </form>
+          </div>
+        </section>
+      </main>
     </div>
   );
 }

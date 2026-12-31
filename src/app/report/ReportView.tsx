@@ -107,7 +107,7 @@ export default function ReportView({
             {unitText ? ` · ${unitText}` : ""}
             {" · "}
             <button type="button" className={styles.textButton} onClick={() => setEditingUnit((open) => !open)}>
-              {unitText ? "Edit unit details" : "Add floor, window direction and asking rent"}
+              {unitText ? "Edit unit details" : "Add floor, window direction, and asking rent"}
             </button>
           </p>
           {editingUnit && <UnitForm report={report} tab={tab} />}

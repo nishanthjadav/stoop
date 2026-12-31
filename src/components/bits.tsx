@@ -4,6 +4,7 @@ import Form from "next/form";
 import { CITIES, CITY_ORDER } from "@/lib/cities/meta";
 import { isLowGrade } from "@/lib/scoring";
 import type { CityId } from "@/lib/types";
+import AddressInput from "./AddressInput";
 import styles from "./ui.module.css";
 
 export function Chevron({ size = 14 }: { size?: number }) {
@@ -50,23 +51,11 @@ export function Grade({ grade }: { grade: string | null }) {
   return <span className={isLowGrade(grade) ? styles.chipLow : styles.chip}>{grade}</span>;
 }
 
-export function CitySelect({
-  name = "city",
-  value,
-  onChange,
-}: {
-  name?: string;
-  value: CityId;
-  onChange?: (city: CityId) => void;
-}) {
+export function CitySelect({ name = "city", value }: { name?: string; value: CityId }) {
   return (
     <label className={styles.searchCity}>
       <span className="sr-only">City</span>
-      <select
-        name={name}
-        defaultValue={value}
-        onChange={onChange ? (event) => onChange(event.target.value as CityId) : undefined}
-      >
+      <select name={name} defaultValue={value}>
         {CITY_ORDER.map((id) => (
           <option key={id} value={id}>
             {CITIES[id].name}
@@ -80,38 +69,32 @@ export function CitySelect({
   );
 }
 
-/** City and address in one bar. Submitting goes to the report for that address. */
+/** City and address in one bar. Submitting, or picking a suggestion, goes to the report for that address. */
 export function SearchBar({
   city,
   address = "",
   large = false,
   placeholder = "Street address",
-  onCityChange,
 }: {
   city: CityId;
   address?: string;
   large?: boolean;
   placeholder?: string;
-  /** Called when the city dropdown changes. Only usable from a browser component. */
-  onCityChange?: (city: CityId) => void;
 }) {
   return (
     <Form action="/report" className={large ? styles.searchLarge : styles.search}>
-      <CitySelect value={city} onChange={onCityChange} />
+      <CitySelect value={city} />
       <span aria-hidden="true" className={styles.divider} />
-      <label style={{ flex: 1, minWidth: 0, display: "flex" }}>
-        <span className="sr-only">Address</span>
-        <input
-          className={styles.searchInput}
-          type="text"
-          name="address"
-          defaultValue={address}
-          placeholder={placeholder}
-          autoComplete="off"
-          maxLength={200}
-          required
-        />
-      </label>
+      <AddressInput
+        className={styles.searchInput}
+        name="address"
+        defaultValue={address}
+        placeholder={placeholder}
+        ariaLabel="Address"
+        anchor="bar"
+        submitOnPick
+        required
+      />
       <button type="submit" className={styles.searchButton}>
         Look up
       </button>

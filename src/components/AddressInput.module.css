@@ -1,0 +1,60 @@
+.wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+/* In a search bar the list hangs from the whole bar, not just the text box. */
+.wrap[data-anchor="bar"] {
+  position: static;
+}
+
+.list {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow:
+    0 14px 36px rgba(23, 25, 28, 0.1),
+    0 2px 6px rgba(23, 25, 28, 0.05);
+  text-align: left;
+}
+
+.option {
+  min-height: 44px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: 8px;
+  font-size: 15px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.optionActive {
+  composes: option;
+  background: var(--panel);
+}
+
+.primary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.secondary {
+  margin-left: auto;
+  flex: none;
+  font-size: 14px;
+  color: var(--muted);
+}

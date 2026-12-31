@@ -79,8 +79,8 @@ export const TOPIC_NOUN: Record<TopicId, string> = {
 };
 
 export function listWords(items: string[]): string {
-  if (items.length <= 1) return items.join("");
-  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+  if (items.length <= 2) return items.join(" and ");
+  return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
 }
 
 function capitalise(text: string): string {

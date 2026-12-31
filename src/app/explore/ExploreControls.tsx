@@ -6,6 +6,7 @@
 import Form from "next/form";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import AddressInput from "@/components/AddressInput";
 import { Chevron } from "@/components/bits";
 import ui from "@/components/ui.module.css";
 import { CITIES, CITY_ORDER } from "@/lib/cities/meta";
@@ -56,17 +57,10 @@ export default function ExploreControls({ criteria, hasResults }: { criteria: Cr
             <Chevron size={16} />
           </span>
         </label>
-        <label className={ui.field} style={{ flex: "1 1 220px" }}>
-          Office address
-          <input
-            className={ui.input}
-            name="office"
-            defaultValue={criteria.office}
-            placeholder="Street address"
-            autoComplete="off"
-            maxLength={200}
-          />
-        </label>
+        <div className={ui.field} style={{ flex: "1 1 220px" }}>
+          <label htmlFor="explore-office">Office address</label>
+          <AddressInput id="explore-office" className={ui.input} name="office" defaultValue={criteria.office} />
+        </div>
       </div>
       <div className={styles.row} style={{ alignItems: "flex-end" }}>
         <fieldset className={ui.fieldset} style={{ flex: "1 1 260px" }}>

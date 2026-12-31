@@ -5,7 +5,6 @@
 
 import Link from "next/link";
 import ui from "@/components/ui.module.css";
-import styles from "./home.module.css";
 
 export default function ErrorPage({ reset }: { error: Error; reset: () => void }) {
   return (
@@ -15,8 +14,8 @@ export default function ErrorPage({ reset }: { error: Error; reset: () => void }
           Stoop
         </Link>
       </div>
-      <main className={styles.main}>
-        <h1 className={styles.heading}>Something went wrong loading this page.</h1>
+      <main className={ui.columnCentered}>
+        <h1 className={ui.display}>Something went wrong loading this page.</h1>
         <p className={ui.muted}>It is usually a public data service timing out. Trying again often works.</p>
         <div style={{ display: "flex", gap: 8 }}>
           <button type="button" className={ui.button} onClick={() => reset()}>

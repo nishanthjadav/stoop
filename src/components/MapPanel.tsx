@@ -1,6 +1,6 @@
 "use client";
 
-// The pale map on the right of every page. Tiles and style come from OpenFreeMap
+// The pale map on the right of a page that has something to plot. Tiles and style come from OpenFreeMap
 // (OpenStreetMap data, free, no key). Everything drawn on top is passed in as props.
 
 import { LngLatBounds, Map as MapLibreMap, Marker, setWorkerUrl } from "maplibre-gl";
@@ -115,7 +115,16 @@ export default function MapPanel(props: MapProps) {
       cooperativeGestures: true,
     });
 
+    // The map stays hidden until its first frame is drawn, then fades in, so a page never
+    // shows tiles popping into an empty panel. The timer covers a style that fails to load.
+    delete node.dataset.ready;
+    const reveal = () => {
+      node.dataset.ready = "";
+    };
+    const revealAnyway = window.setTimeout(reveal, 4000);
+
     map.on("load", () => {
+      reveal();
       // MapLibre skips this animation by itself for people who ask for reduced motion.
       if (flyFrom) map.flyTo({ center: [center.lng, center.lat], zoom, duration: 2400, curve: 1.3 });
       if (areas) {
@@ -230,6 +239,7 @@ export default function MapPanel(props: MapProps) {
 
     mapRef.current = map;
     return () => {
+      window.clearTimeout(revealAnyway);
       markers.forEach((marker) => marker.remove());
       map.remove();
       mapRef.current = null;

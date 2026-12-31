@@ -1,19 +1,26 @@
 import Form from "next/form";
 import Link from "next/link";
 import { Suspense } from "react";
+import AddressInput from "@/components/AddressInput";
 import { Header } from "@/components/Header";
 import MapPanel, { type MapPin } from "@/components/MapPanel";
+import PagePending from "@/components/PagePending";
 import { Check, CitySelect, Grade } from "@/components/bits";
 import ui from "@/components/ui.module.css";
 import { currentUser } from "@/lib/auth";
 import { CITIES } from "@/lib/cities/meta";
-import { DEFAULT_CITY, DEFAULT_PROFILE, TOPIC_IDS } from "@/lib/constants";
+import { DEFAULT_PROFILE, TOPIC_IDS } from "@/lib/constants";
 import { criteriaQuery, parseCriteria } from "@/lib/criteria";
 import { compareHref, first, parseCity, reportHref } from "@/lib/params";
 import { getProfile, listSaved, type SavedAddress } from "@/lib/profile";
 import { buildReport } from "@/lib/report";
 import { TOPIC_NOUN, listWords } from "@/lib/scoring";
-import { areaOutlines, gradeAreas, resolveOffice, type AreaSuggestion } from "@/lib/suggest";
+import {
+  areaOutlines,
+  gradeAreas,
+  resolveOffice,
+  type AreaSuggestion,
+} from "@/lib/suggest";
 import { TOPIC_TITLES } from "@/lib/topics";
 import type { CityId, Profile, Report, Topic, UnitSettings } from "@/lib/types";
 import styles from "./compare.module.css";
@@ -25,38 +32,39 @@ const MEANINGFUL_GAP = 8;
 
 export default function ComparePage(props: PageProps<"/compare">) {
   return (
-    <Suspense fallback={<Loading />}>
+    <Suspense
+      fallback={
+        <PagePending
+          splitWhen={[
+            ["a", "b"],
+            ["az", "bz"],
+          ]}
+          note="Building both reports…"
+          wide
+        />
+      }
+    >
       <CompareLoader searchParams={props.searchParams} />
     </Suspense>
   );
 }
 
-function Loading() {
-  return (
-    <div className={ui.split}>
-      <div className={ui.contentWide} aria-busy="true">
-        <div className={ui.header}>
-          <Link href="/" className={ui.wordmark}>
-            Stoop
-          </Link>
-        </div>
-        <p className={ui.small}>Building both reports…</p>
-        <div className={ui.skeleton} style={{ height: 80, width: "80%" }} />
-        <div className={ui.skeleton} style={{ height: 420 }} />
-      </div>
-      <div className={ui.panelNarrow} />
-    </div>
-  );
-}
-
 const NO_UNIT: UnitSettings = { floor: null, facing: null, askingRent: null };
 
-function unitFor(saved: SavedAddress[], city: CityId, address: string): UnitSettings {
+function unitFor(
+  saved: SavedAddress[],
+  city: CityId,
+  address: string,
+): UnitSettings {
   const match = saved.find((s) => s.city === city && s.address === address);
-  return match ? { floor: match.floor, facing: match.facing, askingRent: match.askingRent } : NO_UNIT;
+  return match
+    ? { floor: match.floor, facing: match.facing, askingRent: match.askingRent }
+    : NO_UNIT;
 }
 
-async function CompareLoader({ searchParams }: Pick<PageProps<"/compare">, "searchParams">) {
+async function CompareLoader({
+  searchParams,
+}: Pick<PageProps<"/compare">, "searchParams">) {
   const params = await searchParams;
   const a = { city: parseCity(params.ac), address: first(params.a) };
   const b = { city: parseCity(params.bc), address: first(params.b) };
@@ -69,7 +77,10 @@ async function CompareLoader({ searchParams }: Pick<PageProps<"/compare">, "sear
   // Two areas picked on the Explore page arrive as ZIP codes.
   const zipA = first(params.az).replace(/\D/g, "").slice(0, 5);
   const zipB = first(params.bz).replace(/\D/g, "").slice(0, 5);
-  if (zipA && zipB) return <AreaCompare params={params} profile={profile} zips={[zipA, zipB]} />;
+  if (zipA && zipB)
+    return (
+      <AreaCompare params={params} profile={profile} zips={[zipA, zipB]} />
+    );
 
   if (!a.address || !b.address) {
     return <Chooser a={a} b={b} saved={saved} />;
@@ -80,22 +91,48 @@ async function CompareLoader({ searchParams }: Pick<PageProps<"/compare">, "sear
     buildReport(b.city, b.address, unitFor(saved, b.city, b.address), profile),
   ]);
   if (!resultA.ok || !resultB.ok) {
-    const problem = !resultA.ok ? resultA.message : !resultB.ok ? resultB.message : "";
+    const problem = !resultA.ok
+      ? resultA.message
+      : !resultB.ok
+        ? resultB.message
+        : "";
     return <Chooser a={a} b={b} saved={saved} problem={problem} />;
   }
 
   const reportA = resultA.report;
   const reportB = resultB.report;
-  if (reportA.geo.city === reportB.geo.city && reportA.geo.label === reportB.geo.label) {
-    return <Chooser a={a} b={b} saved={saved} problem="Those are the same address. Change one of them to compare." />;
+  if (
+    reportA.geo.city === reportB.geo.city &&
+    reportA.geo.label === reportB.geo.label
+  ) {
+    return (
+      <Chooser
+        a={a}
+        b={b}
+        saved={saved}
+        problem="Those are the same address. Change one of them to compare."
+      />
+    );
   }
   const office =
     profile.officeLat !== null && profile.officeLng !== null
       ? { lat: profile.officeLat, lng: profile.officeLng }
       : null;
   const pins: MapPin[] = [
-    { kind: "letter", text: "A", lat: reportA.geo.lat, lng: reportA.geo.lng, title: reportA.geo.label },
-    { kind: "letter", text: "B", lat: reportB.geo.lat, lng: reportB.geo.lng, title: reportB.geo.label },
+    {
+      kind: "letter",
+      text: "A",
+      lat: reportA.geo.lat,
+      lng: reportA.geo.lng,
+      title: reportA.geo.label,
+    },
+    {
+      kind: "letter",
+      text: "B",
+      lat: reportB.geo.lat,
+      lng: reportB.geo.lng,
+      title: reportB.geo.label,
+    },
   ];
   if (office) pins.push({ kind: "office", ...office, title: "Your office" });
 
@@ -104,9 +141,17 @@ async function CompareLoader({ searchParams }: Pick<PageProps<"/compare">, "sear
     const topicB = reportB.topics.find((t) => t.id === id)!;
     const bothGraded = topicA.score !== null && topicB.score !== null;
     const gap = bothGraded ? topicA.score! - topicB.score! : 0;
-    return { id, topicA, topicB, gap, differs: bothGraded && Math.abs(gap) >= MEANINGFUL_GAP };
+    return {
+      id,
+      topicA,
+      topicB,
+      gap,
+      differs: bothGraded && Math.abs(gap) >= MEANINGFUL_GAP,
+    };
   });
-  const differing = rows.filter((r) => r.differs).sort((x, y) => Math.abs(y.gap) - Math.abs(x.gap));
+  const differing = rows
+    .filter((r) => r.differs)
+    .sort((x, y) => Math.abs(y.gap) - Math.abs(x.gap));
   const similar = rows.filter((r) => !r.differs);
 
   return (
@@ -121,15 +166,26 @@ async function CompareLoader({ searchParams }: Pick<PageProps<"/compare">, "sear
           )}
         </h1>
 
-        <div className={`${styles.scroll} reveal`} style={{ "--i": 2 } as React.CSSProperties}>
+        <div
+          className={`${styles.scroll} reveal`}
+          style={{ "--i": 2 } as React.CSSProperties}
+        >
           <table className={styles.table}>
             <thead>
               <tr>
                 <th scope="col" className={styles.groupLabel}>
                   {differing.length > 0 ? "Where they differ" : "Topic"}
                 </th>
-                <AddressHead letter="A" report={reportA} leads={(reportA.overall ?? 0) >= (reportB.overall ?? 0)} />
-                <AddressHead letter="B" report={reportB} leads={(reportB.overall ?? 0) >= (reportA.overall ?? 0)} />
+                <AddressHead
+                  letter="A"
+                  report={reportA}
+                  leads={(reportA.overall ?? 0) >= (reportB.overall ?? 0)}
+                />
+                <AddressHead
+                  letter="B"
+                  report={reportB}
+                  leads={(reportB.overall ?? 0) >= (reportA.overall ?? 0)}
+                />
               </tr>
             </thead>
             <tbody>
@@ -138,8 +194,16 @@ async function CompareLoader({ searchParams }: Pick<PageProps<"/compare">, "sear
                   <th scope="row" className={styles.rowLabel}>
                     {TOPIC_TITLES[row.id]}
                   </th>
-                  <Cell topic={row.topicA} better={row.differs && row.gap > 0} dim={row.differs && row.gap < 0} />
-                  <Cell topic={row.topicB} better={row.differs && row.gap < 0} dim={row.differs && row.gap > 0} />
+                  <Cell
+                    topic={row.topicA}
+                    better={row.differs && row.gap > 0}
+                    dim={row.differs && row.gap < 0}
+                  />
+                  <Cell
+                    topic={row.topicB}
+                    better={row.differs && row.gap < 0}
+                    dim={row.differs && row.gap > 0}
+                  />
                 </tr>
               ))}
             </tbody>
@@ -147,7 +211,10 @@ async function CompareLoader({ searchParams }: Pick<PageProps<"/compare">, "sear
         </div>
 
         {differing.length > 0 && similar.length > 0 && (
-          <div className={`${styles.scroll} reveal`} style={{ "--i": 4 } as React.CSSProperties}>
+          <div
+            className={`${styles.scroll} reveal`}
+            style={{ "--i": 4 } as React.CSSProperties}
+          >
             <table className={styles.tableQuiet}>
               <thead>
                 <tr>
@@ -219,7 +286,11 @@ interface Scored {
   score: number | null;
 }
 
-function headline(a: Scored, b: Scored, differing: { id: Topic["id"]; gap: number }[]): string {
+function headline(
+  a: Scored,
+  b: Scored,
+  differing: { id: Topic["id"]; gap: number }[],
+): string {
   if (a.score === null || b.score === null) {
     return "There isn't enough data to score both of these.";
   }
@@ -248,10 +319,18 @@ function compareRows(topicsA: Topic[], topicsB: Topic[], ids: Topic["id"][]) {
     const topicB = topicsB.find((t) => t.id === id)!;
     const bothGraded = topicA.score !== null && topicB.score !== null;
     const gap = bothGraded ? topicA.score! - topicB.score! : 0;
-    return { id, topicA, topicB, gap, differs: bothGraded && Math.abs(gap) >= MEANINGFUL_GAP };
+    return {
+      id,
+      topicA,
+      topicB,
+      gap,
+      differs: bothGraded && Math.abs(gap) >= MEANINGFUL_GAP,
+    };
   });
   return {
-    differing: rows.filter((r) => r.differs).sort((x, y) => Math.abs(y.gap) - Math.abs(x.gap)),
+    differing: rows
+      .filter((r) => r.differs)
+      .sort((x, y) => Math.abs(y.gap) - Math.abs(x.gap)),
     similar: rows.filter((r) => !r.differs),
   };
 }
@@ -268,7 +347,11 @@ async function AreaCompare({
 }) {
   const criteria = parseCriteria(params, profile);
   const back = `/explore?${criteriaQuery(criteria)}`;
-  const { office, problem } = await resolveOffice(criteria.city, criteria.office, profile);
+  const { office, problem } = await resolveOffice(
+    criteria.city,
+    criteria.office,
+    profile,
+  );
   const graded: AreaSuggestion[] = problem
     ? []
     : await gradeAreas(
@@ -289,9 +372,18 @@ async function AreaCompare({
         <div className={ui.contentWide}>
           <Header current="compare" />
           <main className={styles.chooser}>
-            <h1 className={styles.heading}>Those two areas couldn&apos;t be compared.</h1>
-            <p className={ui.muted}>{problem ?? "One of them has no rent figure, or the two are the same area."}</p>
-            <Link href={back} className={ui.button} style={{ alignSelf: "flex-start" }}>
+            <h1 className={styles.heading}>
+              Those two areas couldn&apos;t be compared.
+            </h1>
+            <p className={ui.muted}>
+              {problem ??
+                "One of them has no rent figure, or the two are the same area."}
+            </p>
+            <Link
+              href={back}
+              className={ui.button}
+              style={{ alignSelf: "flex-start" }}
+            >
               Back to Explore
             </Link>
           </main>
@@ -304,17 +396,42 @@ async function AreaCompare({
   const [areaA, areaB] = graded;
   // Two ZIP codes can share a neighbourhood name, so add the ZIP code to tell them apart.
   const sameName = areaA.name === areaB.name;
-  const label = (area: AreaSuggestion) => (sameName ? `${area.name} ${area.zip}` : area.name);
-  const ids = areaA.topics.filter((t) => t.status !== "needs-input").map((t) => t.id);
+  const label = (area: AreaSuggestion) =>
+    sameName ? `${area.name} ${area.zip}` : area.name;
+  const ids = areaA.topics
+    .filter((t) => t.status !== "needs-input")
+    .map((t) => t.id);
   const { differing, similar } = compareRows(areaA.topics, areaB.topics, ids);
   const outlines = await areaOutlines([areaA.zip, areaB.zip]);
   const pins: MapPin[] = [
-    { kind: "letter", text: "A", lat: areaA.lat, lng: areaA.lng, title: label(areaA) },
-    { kind: "letter", text: "B", lat: areaB.lat, lng: areaB.lng, title: label(areaB) },
+    {
+      kind: "letter",
+      text: "A",
+      lat: areaA.lat,
+      lng: areaA.lng,
+      title: label(areaA),
+    },
+    {
+      kind: "letter",
+      text: "B",
+      lat: areaB.lat,
+      lng: areaB.lng,
+      title: label(areaB),
+    },
   ];
-  if (office) pins.push({ kind: "office", lat: office.lat, lng: office.lng, title: "Your office" });
+  if (office)
+    pins.push({
+      kind: "office",
+      lat: office.lat,
+      lng: office.lng,
+      title: "Your office",
+    });
 
-  const head = (letter: string, area: AreaSuggestion, other: AreaSuggestion) => (
+  const head = (
+    letter: string,
+    area: AreaSuggestion,
+    other: AreaSuggestion,
+  ) => (
     <th scope="col" className={styles.addressHead}>
       <div>
         <span className={styles.addressName}>
@@ -331,7 +448,9 @@ async function AreaCompare({
             <span
               aria-hidden="true"
               className={`${area.score >= (other.score ?? 0) ? styles.score : styles.scoreTrailing} count`}
-              style={{ "--target": area.score, "--i": 2 } as React.CSSProperties}
+              style={
+                { "--target": area.score, "--i": 2 } as React.CSSProperties
+              }
             />
             <span className="sr-only">{area.score} out of 100</span>
           </>
@@ -345,8 +464,16 @@ async function AreaCompare({
         <th scope="row" className={styles.rowLabel}>
           {TOPIC_TITLES[row.id]}
         </th>
-        <Cell topic={row.topicA} better={row.differs && row.gap > 0} dim={quiet || (row.differs && row.gap < 0)} />
-        <Cell topic={row.topicB} better={row.differs && row.gap < 0} dim={quiet || (row.differs && row.gap > 0)} />
+        <Cell
+          topic={row.topicA}
+          better={row.differs && row.gap > 0}
+          dim={quiet || (row.differs && row.gap < 0)}
+        />
+        <Cell
+          topic={row.topicB}
+          better={row.differs && row.gap < 0}
+          dim={quiet || (row.differs && row.gap > 0)}
+        />
       </tr>
     ));
 
@@ -355,10 +482,17 @@ async function AreaCompare({
       <div className={ui.contentWide}>
         <Header current="compare" />
         <h1 className={`${styles.heading} reveal`}>
-          {headline({ name: label(areaA), score: areaA.score }, { name: label(areaB), score: areaB.score }, differing)}
+          {headline(
+            { name: label(areaA), score: areaA.score },
+            { name: label(areaB), score: areaB.score },
+            differing,
+          )}
         </h1>
 
-        <div className={`${styles.scroll} reveal`} style={{ "--i": 2 } as React.CSSProperties}>
+        <div
+          className={`${styles.scroll} reveal`}
+          style={{ "--i": 2 } as React.CSSProperties}
+        >
           <table className={styles.table}>
             <thead>
               <tr>
@@ -369,12 +503,17 @@ async function AreaCompare({
                 {head("B", areaB, areaA)}
               </tr>
             </thead>
-            <tbody>{body(differing.length > 0 ? differing : similar, false)}</tbody>
+            <tbody>
+              {body(differing.length > 0 ? differing : similar, false)}
+            </tbody>
           </table>
         </div>
 
         {differing.length > 0 && similar.length > 0 && (
-          <div className={`${styles.scroll} reveal`} style={{ "--i": 4 } as React.CSSProperties}>
+          <div
+            className={`${styles.scroll} reveal`}
+            style={{ "--i": 4 } as React.CSSProperties}
+          >
             <table className={styles.tableQuiet}>
               <thead>
                 <tr>
@@ -395,8 +534,8 @@ async function AreaCompare({
         )}
 
         <p className={ui.small}>
-          Graded around the middle of each ZIP code, with commutes estimated from distance.{" "}
-          <Link href={back}>Back to Explore</Link>
+          Graded around the middle of each ZIP code, with commutes estimated
+          from distance. <Link href={back}>Back to Explore</Link>
         </p>
       </div>
 
@@ -433,9 +572,19 @@ async function AreaCompare({
   );
 }
 
-function AddressHead({ letter, report, leads }: { letter: string; report: Report; leads: boolean }) {
+function AddressHead({
+  letter,
+  report,
+  leads,
+}: {
+  letter: string;
+  report: Report;
+  leads: boolean;
+}) {
   const { geo, unit } = report;
-  const place = [geo.neighborhood, CITIES[geo.city].name].filter(Boolean).join(", ");
+  const place = [geo.neighborhood, CITIES[geo.city].name]
+    .filter(Boolean)
+    .join(", ");
   return (
     <th scope="col" className={styles.addressHead}>
       <div>
@@ -451,7 +600,9 @@ function AddressHead({ letter, report, leads }: { letter: string; report: Report
             <span
               aria-hidden="true"
               className={`${leads ? styles.score : styles.scoreTrailing} count`}
-              style={{ "--target": report.overall, "--i": 2 } as React.CSSProperties}
+              style={
+                { "--target": report.overall, "--i": 2 } as React.CSSProperties
+              }
             />
             <span className="sr-only">{report.overall} out of 100</span>
           </>
@@ -461,7 +612,15 @@ function AddressHead({ letter, report, leads }: { letter: string; report: Report
   );
 }
 
-function Cell({ topic, better = false, dim = false }: { topic: Topic; better?: boolean; dim?: boolean }) {
+function Cell({
+  topic,
+  better = false,
+  dim = false,
+}: {
+  topic: Topic;
+  better?: boolean;
+  dim?: boolean;
+}) {
   const graded = topic.status === "ok";
   const text = graded
     ? topic.summary
@@ -476,7 +635,13 @@ function Cell({ topic, better = false, dim = false }: { topic: Topic; better?: b
     <td className={styles.cell}>
       <div>
         <Grade grade={topic.grade} />
-        <span className={better ? styles.better : dim || !graded ? ui.muted : undefined}>{text}</span>
+        <span
+          className={
+            better ? styles.better : dim || !graded ? ui.muted : undefined
+          }
+        >
+          {text}
+        </span>
         {better && <Check />}
       </div>
     </td>
@@ -495,42 +660,59 @@ function Chooser({
   problem?: string;
 }) {
   return (
-    <div className={ui.split}>
-      <div className={ui.contentWide}>
-        <Header current="compare" />
-        <main className={styles.chooser}>
-          <h1 className={`${styles.heading} reveal`}>Put two addresses side by side, topic by topic.</h1>
-          {problem && (
-            <p className={ui.error} role="alert">
-              {problem}
-            </p>
-          )}
-          <Form action="/compare" className={styles.chooserForm}>
-            <AddressField key={`a|${a.city}|${a.address}`} letter="A" cityName="ac" addressName="a" value={a} />
-            <AddressField key={`b|${b.city}|${b.address}`} letter="B" cityName="bc" addressName="b" value={b} />
-            <button type="submit" className={ui.button} style={{ alignSelf: "flex-start" }}>
-              Compare
-            </button>
-          </Form>
-          {saved.length > 0 && (
-            <div className={styles.savedPicks}>
-              <span className={ui.small}>Or start from a saved address:</span>
-              {saved.slice(0, 6).map((entry) => (
-                <Link
-                  key={entry.id}
-                  className={ui.buttonSmall}
-                  href={a.address ? compareHref(a, entry) : compareHref(entry, b.address ? b : undefined)}
-                >
-                  {entry.label}
-                </Link>
-              ))}
-            </div>
-          )}
-        </main>
-      </div>
-      <div className={ui.panelNarrow}>
-        <MapPanel center={CITIES[a.address ? a.city : DEFAULT_CITY].center} zoom={11.5} />
-      </div>
+    <div className={ui.single}>
+      <Header current="compare" />
+      <main className={ui.columnCentered}>
+        <h1 className={`${ui.display} reveal`}>
+          Put two addresses side by side, topic by topic.
+        </h1>
+        {problem && (
+          <p className={ui.error} role="alert">
+            {problem}
+          </p>
+        )}
+        <Form action="/compare" className={styles.chooserForm}>
+          <AddressField
+            key={`a|${a.city}|${a.address}`}
+            letter="A"
+            cityName="ac"
+            addressName="a"
+            value={a}
+          />
+          <AddressField
+            key={`b|${b.city}|${b.address}`}
+            letter="B"
+            cityName="bc"
+            addressName="b"
+            value={b}
+          />
+          <button
+            type="submit"
+            className={ui.button}
+            style={{ alignSelf: "flex-start" }}
+          >
+            Compare
+          </button>
+        </Form>
+        {saved.length > 0 && (
+          <div className={styles.savedPicks}>
+            <span className={ui.small}>Or start from a saved address:</span>
+            {saved.slice(0, 6).map((entry) => (
+              <Link
+                key={entry.id}
+                className={ui.buttonSmall}
+                href={
+                  a.address
+                    ? compareHref(a, entry)
+                    : compareHref(entry, b.address ? b : undefined)
+                }
+              >
+                {entry.label}
+              </Link>
+            ))}
+          </div>
+        )}
+      </main>
     </div>
   );
 }
@@ -554,19 +736,15 @@ function AddressField({
       <div className={ui.search}>
         <CitySelect name={cityName} value={value.city} />
         <span aria-hidden="true" className={ui.divider} />
-        <label style={{ flex: 1, minWidth: 0, display: "flex" }}>
-          <span className="sr-only">Address {letter}</span>
-          <input
-            className={ui.searchInput}
-            type="text"
-            name={addressName}
-            defaultValue={value.address}
-            placeholder="Street address"
-            autoComplete="off"
-            maxLength={200}
-            required
-          />
-        </label>
+        <AddressInput
+          className={ui.searchInput}
+          name={addressName}
+          defaultValue={value.address}
+          ariaLabel={`Address ${letter}`}
+          cityField={cityName}
+          anchor="bar"
+          required
+        />
       </div>
     </div>
   );

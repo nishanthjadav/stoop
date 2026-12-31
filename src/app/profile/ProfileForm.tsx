@@ -2,6 +2,7 @@
 
 import { startTransition, useActionState, useState } from "react";
 import { saveProfileAction, type ProfileState } from "@/app/actions";
+import AddressInput from "@/components/AddressInput";
 import { Chevron } from "@/components/bits";
 import ui from "@/components/ui.module.css";
 import { CITIES, CITY_ORDER } from "@/lib/cities/meta";
@@ -66,17 +67,16 @@ export default function ProfileForm({ profile }: { profile: Profile }) {
                 <Chevron size={16} />
               </span>
             </label>
-            <label className={ui.field} style={{ flex: "1 1 220px" }}>
-              Office address
-              <input
+            <div className={ui.field} style={{ flex: "1 1 220px" }}>
+              <label htmlFor="profile-office">Office address</label>
+              <AddressInput
+                id="profile-office"
                 className={ui.input}
                 name="officeAddress"
                 defaultValue={profile.officeAddress ?? ""}
-                placeholder="Street address"
-                autoComplete="off"
-                maxLength={200}
+                cityField="officeCity"
               />
-            </label>
+            </div>
           </div>
           <div className={styles.row}>
             <fieldset className={styles.fieldset} style={{ flex: "1 1 280px" }}>

@@ -1,5 +1,6 @@
-/* Shared layout and controls. Every page is a split: content on the left, a pale panel
-   (usually the map) on the right. Below about 1000px the panel drops under the content. */
+/* Shared layout and controls. A page with something to plot is a split: content on the
+   left, the map on the right (below about 1000px the map drops under the content). A page
+   with nothing to plot is a single centred column: see .single. */
 
 .split {
   min-height: 100vh;
@@ -19,13 +20,6 @@
 .contentWide {
   composes: content;
   flex: 2 1 640px;
-}
-
-.contentHome {
-  composes: content;
-  flex: 1.15 1 520px;
-  padding: 20px 64px 48px;
-  gap: 48px;
 }
 
 .panel {
@@ -53,8 +47,7 @@
 
 @media (max-width: 640px) {
   .content,
-  .contentWide,
-  .contentHome {
+  .contentWide {
     padding: 16px 20px 28px;
   }
 }
@@ -115,6 +108,8 @@
 /* Search: city and address in one bar. */
 .search {
   transition: border-color 0.2s var(--ease), box-shadow 0.2s var(--ease);
+  /* The suggestion list hangs from the bar. */
+  position: relative;
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
@@ -488,16 +483,33 @@
 }
 
 
-/* Pages with nothing to show on a map (profile, sign-in, errors) are one centred column. */
+/* Pages with nothing to plot (home, sign-in, profile, an empty Explore or Compare, errors).
+   The top bar runs the full width of the page, and the content is one centred column. */
 .single {
   min-height: 100vh;
   width: 100%;
-  max-width: 860px;
-  margin: 0 auto;
   padding: 20px 48px 56px;
   display: flex;
   flex-direction: column;
   gap: 24px;
+}
+
+.column {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* The same column, sitting a little above the middle of the page: for a page that is
+   one heading and one form. */
+.columnCentered {
+  composes: column;
+  margin: auto;
+  padding-bottom: 14vh;
+  gap: 32px;
 }
 
 @media (max-width: 640px) {
@@ -506,9 +518,18 @@
   }
 }
 
-/* The account button: a small circle pinned to the top-right corner of the page. On
-   narrow screens, where the map drops below the content, it sits at the end of the
-   navigation instead. */
+/* The one large heading on a single-column page. */
+.display {
+  font-weight: 500;
+  font-size: clamp(32px, 3.8vw, 48px);
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+/* The account button: a small circle in the top-right corner of the page. On a split page
+   it is pinned there, over the map. On a single-column page, and on narrow screens where
+   the map drops below the content, it sits at the end of the navigation instead. */
 .account {
   position: fixed;
   top: 20px;
@@ -556,5 +577,18 @@
   .accountCurrent {
     position: static;
     flex: none;
+  }
+}
+
+.single .account,
+.single .accountCurrent {
+  position: static;
+  flex: none;
+}
+
+/* Puts the circle where it is pinned on split pages, so it does not move between pages. */
+@media (min-width: 1048px) {
+  .single .header {
+    margin-right: -24px;
   }
 }

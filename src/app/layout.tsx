@@ -7,7 +7,7 @@ const dmMono = DM_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "
 
 export const metadata: Metadata = {
   title: "Stoop",
-  description: "Grade any address on commute, rent, safety and neighborhood.",
+  description: "Grade any address on commute, rent, safety, and neighborhood.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
