@@ -22,6 +22,30 @@ export interface AreaRowData {
   groups: LinkGroup[];
 }
 
+const AFFORDABLE_KIND = {
+  lottery: "lottery",
+  "first-come": "first come",
+  waitlist: "waitlist",
+} as const;
+
+/** The rent range of an income-restricted listing, which depends on the applicant's income band. */
+function affordableRent(home: AreaSuggestion["affordable"][number]): string {
+  if (home.rentFrom === null) return "Varies";
+  const from = `$${home.rentFrom.toLocaleString("en-US")}`;
+  return home.rentTo !== null && home.rentTo > home.rentFrom
+    ? `${from}+`
+    : from;
+}
+
+/** "2026-12-30" as "Dec 30". */
+function shortDate(day: string): string {
+  return new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+}
+
 function bedroomText(bedrooms: number | null): string | null {
   if (bedrooms === null) return null;
   return bedrooms === 0 ? "Studio" : plural(bedrooms, "bedroom");
@@ -223,6 +247,44 @@ export default function AreaList({
                         </li>
                       )}
                     </ul>
+                  )}
+                  {area.affordable.length > 0 && (
+                    <>
+                      <p className={styles.actions}>
+                        <span className={styles.groupTitle}>
+                          Income-restricted, taking applications
+                        </span>
+                      </p>
+                      <ul className={styles.homes}>
+                        {area.affordable.slice(0, 3).map((home) => (
+                          <li key={home.id}>
+                            <a href={home.url} target="_blank" rel="noreferrer">
+                              <span className={styles.homeRent}>
+                                {affordableRent(home)}
+                              </span>
+                              <span className={styles.homeAddress}>
+                                {home.name}
+                              </span>
+                              <span className={styles.homeNote}>
+                                {[
+                                  AFFORDABLE_KIND[home.kind],
+                                  home.applyBy &&
+                                    `apply by ${shortDate(home.applyBy)}`,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </span>
+                            </a>
+                          </li>
+                        ))}
+                        {area.affordable.length > 3 && (
+                          <li className={ui.small}>
+                            and {area.affordable.length - 3} more on the
+                            city&apos;s portal
+                          </li>
+                        )}
+                      </ul>
+                    </>
                   )}
                   {groups.map((group) => (
                     <p key={group.title} className={styles.actions}>

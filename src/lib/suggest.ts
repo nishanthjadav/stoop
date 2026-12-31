@@ -25,6 +25,7 @@ import { TRANSITOUS, fastestEstimate, freeRoutingEnabled, reachKm } from "./comm
 import type { AreaSort } from "./criteria";
 import { isShortStay } from "./constants";
 import { searchListings, listingsEnabled } from "./listings";
+import { openAffordableListings, type AffordableListing } from "./listings/lotteries";
 import type { AreaListings, Listing, ListingsFound } from "./listings/types";
 import { rentForSize } from "./rent-by-size";
 import { curve, overallScore } from "./scoring";
@@ -76,6 +77,8 @@ export interface AreaSuggestion {
   rentBasis: "listings" | "estimate" | "typical";
   /** Matching homes on the market. Null when no listings service is connected or it was not asked. */
   listings: AreaListings | null;
+  /** Income-restricted homes in this ZIP code that are taking applications now, for the wanted size. */
+  affordable: AffordableListing[];
   commuteMinutes: number | null;
   /** The way of travelling that gives that time: the quickest of the ones asked for. */
   commuteMode: TravelMode | null;
@@ -212,6 +215,30 @@ async function routedTimesFor(city: CityId, lat: number, lng: number, modes: Tra
     });
   }
   return best;
+}
+
+/**
+ * Income-restricted homes taking applications now, by ZIP code: city housing lotteries,
+ * waitlists, and first-come listings (New York, San Francisco, and Boston publish them).
+ * Only those offering the wanted size, when the listing says which sizes it has. A failed
+ * lookup just means none are shown.
+ */
+async function affordableByZip(input: SuggestInput): Promise<Map<string, AffordableListing[]>> {
+  const groups = new Map<string, AffordableListing[]>();
+  try {
+    for (const listing of await openAffordableListings(input.city)) {
+      if (!listing.zip) continue;
+      const sizeOffered =
+        listing.bedrooms.length === 0 ||
+        listing.bedrooms.some((size) => (input.bedrooms >= 3 ? size >= 3 : size === input.bedrooms));
+      if (!sizeOffered) continue;
+      groups.set(listing.zip, [...(groups.get(listing.zip) ?? []), listing]);
+    }
+  } catch (error) {
+    unstable_rethrow(error);
+    console.error("[stoop] affordable listings failed to load:", (error as Error).message);
+  }
+  return groups;
 }
 
 /** Routed times when the routing service is switched on and answers; otherwise null. */
@@ -447,6 +474,7 @@ async function grade(input: SuggestInput, candidates: Candidate[]): Promise<Area
             sample: candidate.listings.slice(0, LISTINGS_SHOWN),
           }
         : null,
+      affordable: [],
       commuteMinutes: candidate.commuteMinutes,
       commuteMode: candidate.commuteMode,
       overBudget: candidate.overBudget,
@@ -458,9 +486,14 @@ async function grade(input: SuggestInput, candidates: Candidate[]): Promise<Area
 }
 
 export async function suggestAreas(input: SuggestInput): Promise<Suggestions> {
-  const [found, routed] = await Promise.all([matchingListings(input), routedTimes(input)]);
+  const [found, routed, affordable] = await Promise.all([
+    matchingListings(input),
+    routedTimes(input),
+    affordableByZip(input),
+  ]);
   const { candidates, total, fitting, relaxed } = shortlist(input, byZip(found), routed);
   const areas = await grade(input, candidates);
+  for (const area of areas) area.affordable = affordable.get(area.zip) ?? [];
   // Sorted by commute or rent, the shortlist is already in order.
   if (!input.sort || input.sort === "match") areas.sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
   return {
